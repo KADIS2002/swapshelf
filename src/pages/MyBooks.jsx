@@ -1,0 +1,141 @@
+import { useState, useEffect } from 'react'
+import { useNavigate, Link } from 'react-router-dom'
+import { useAuth } from '../contexts/AuthContext'
+import { getMyBooks, deleteBook } from '../api/endpoints'
+import { useToast } from '../components/common/Toast'
+import BookCover from '../components/common/BookCover'
+import Skeleton from '../components/common/Skeleton'
+import EmptyState from '../components/common/EmptyState'
+import StatusBadge from '../components/common/StatusBadge'
+import { toList } from '../utils/normalize'
+
+const Toast = useToast
+
+const MyBooks = () => {
+  const navigate = useNavigate()
+  const { userToken } = useAuth()
+  const [books, setBooks] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [deletingId, setDeletingId] = useState(null)
+  const toast = Toast()
+
+  useEffect(() => {
+    loadMyBooks()
+  }, [userToken])
+
+  const loadMyBooks = async () => {
+    setLoading(true)
+    try {
+      const res = await getMyBooks(userToken)
+      setBooks(toList(res, ['books']))
+    } catch (err) {
+      toast.error(err.message || 'Failed to load your books')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleDelete = async (bookId) => {
+    if (!window.confirm('Are you sure you want to delete this listing?')) return
+
+    setDeletingId(bookId)
+    try {
+      await deleteBook({ token: userToken, bookId })
+      toast.success('Book deleted')
+      setBooks((current) => current.filter((b) => b.BookID !== bookId))
+    } catch (err) {
+      toast.error(err.message || 'Delete failed')
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="container-page py-12">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {Array.from({ length: 9 }).map((_, i) => (
+            <Skeleton key={i} className="w-full h-[420px]" />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="container-page py-8">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
+        <div>
+          <h2 className="font-serif font-bold text-2xl text-charcoal">My Bookshelf</h2>
+          <p className="text-charcoal/50 text-sm">Manage your book listings</p>
+        </div>
+        <Link to="/add-book" className="bg-forest text-white px-6 py-3 rounded-xl font-medium flex items-center gap-2 hover:bg-forest/90 transition-colors">
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          </svg>
+          Add Book
+        </Link>
+      </div>
+
+      {books.length === 0 ? (
+        <EmptyState
+          type="books"
+          title="You haven't listed any books yet"
+          message="Add your first book to start selling or exchanging."
+          action={() => navigate('/add-book')}
+          actionLabel="Add Your First Book"
+        />
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {books.map((book) => (
+            <div key={book.BookID} className="bg-white rounded-3xl overflow-hidden shadow-soft border border-charcoal/5 hover:shadow-card transition-all">
+              <BookCover imageURL={book.ImageURL} className="w-full h-64 object-cover" />
+              <div className="p-4">
+                <div className="flex justify-between items-start mb-2">
+                  <h3 className="font-semibold text-charcoal text-lg leading-tight">{book.Title}</h3>
+                  <StatusBadge status={book.Status} />
+                </div>
+                <p className="text-charcoal/60 text-sm mb-3">by {book.Author}</p>
+                <div className="flex items-center gap-2 mb-3">
+                  <span className="text-forest font-semibold">
+                    {String(book.ListingType || '')
+                      .toLowerCase()
+                      .includes('sell')
+                      ? `₹${Number(book.Price) || 0}`
+                      : 'For exchange'}
+                  </span>
+                  <span className="text-xs text-charcoal/50">
+                    {book.ListingType}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <Link
+                    to={`/books/${book.BookID}`}
+                    className="bg-white border border-charcoal/20 text-charcoal text-xs py-2 rounded-xl font-medium hover:bg-charcoal/5 transition-colors text-center"
+                  >
+                    View
+                  </Link>
+                  <Link
+                    to={`/edit-book/${book.BookID}`}
+                    className="bg-white border border-charcoal/20 text-charcoal text-xs py-2 rounded-xl font-medium hover:bg-charcoal/5 transition-colors text-center"
+                  >
+                    Edit
+                  </Link>
+                  <button
+                    onClick={() => handleDelete(book.BookID)}
+                    disabled={deletingId === book.BookID}
+                    className="bg-charcoal text-white text-xs py-2 rounded-xl font-medium hover:bg-charcoal/90 transition-colors text-center disabled:opacity-50 disabled:pointer-events-none"
+                  >
+                    {deletingId === book.BookID ? 'Deleting…' : 'Delete'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default MyBooks

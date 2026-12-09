@@ -1,0 +1,277 @@
+import { apiClient } from './client'
+
+// Helper: every call is POST to the same URL with { action, ...params }.
+// The Apps Script backend always answers HTTP 200, but reports failures in the
+// body as { success:false, error, code }. Turn those into rejected promises so
+// callers can show real errors instead of treating them as success.
+const call = async (action, params = {}) => {
+  // Stringify explicitly so axios keeps the text/plain content type (see
+  // client.js for why we avoid application/json here).
+  console.debug('[API] Calling Apps Script action', {
+    action,
+    ...(action === 'createConnectionRequest'
+      ? {
+          connectionType: params.connectionType,
+          offeredBookId: params.offeredBookId,
+          bookId: params.bookId,
+        }
+      : {}),
+  })
+  let body
+  try {
+    body = await apiClient.post('', JSON.stringify({ action, ...params }))
+  } catch (err) {
+    console.error('[API] Apps Script transport error', {
+      action,
+      success: false,
+      code: err?.code,
+      message: err?.message,
+    })
+    throw err
+  }
+
+  if (!body || typeof body !== 'object') {
+    console.error('[API] Invalid Apps Script response', { action, success: false })
+    throw {
+      message: 'Unexpected response from the server. Please try again.',
+      code: 500,
+    }
+  }
+
+  if (body.success === false) {
+    const error = {
+      message: body?.error || body?.message || 'Request failed',
+      code: body?.code || 500,
+    }
+    console.error('[API] Apps Script action failed', {
+      action,
+      success: false,
+      code: error.code,
+      message: error.message,
+    })
+
+    // An authenticated request that comes back 401 usually means the token is
+    // bad or expired. But the backend also uses 401 for "current password is
+    // incorrect", which must NOT log the user out.
+    const isPasswordError = /password/i.test(error.message)
+
+    if (params.token && Number(error.code) === 401 && !isPasswordError) {
+      window.dispatchEvent(
+        new CustomEvent('swapshelf:session-expired', {
+          detail: { token: params.token, message: error.message },
+        }),
+      )
+    }
+
+    throw error
+  }
+
+  console.debug('[API] Apps Script action succeeded', {
+    action,
+    success: true,
+    message: body.message,
+    ...(action === 'createConnectionRequest'
+      ? {
+          connectionId: body.data?.ConnectionID,
+          status: body.data?.Status,
+        }
+      : {}),
+  })
+  return body.data
+}
+
+// ───────────────────────── PUBLIC / USER AUTH ─────────────────────────
+export const registerUser = (payload) =>
+  call('registerUser', payload)
+
+export const loginUser = (payload) =>
+  call('loginUser', payload)
+
+export const adminLogin = (payload) =>
+  call('adminLogin', payload)
+
+// ───────────────────────── BOOKS (PUBLIC) ─────────────────────────
+export const getBooks = (params = {}) =>
+  call('getBooks', params)
+
+export const getBookById = (bookId, token) =>
+  call('getBookById', { bookId, ...(token ? { token } : {}) })
+
+export const searchBooks = (query) =>
+  call('searchBooks', { query })
+
+export const filterBooks = (category) =>
+  call('filterBooks', { category })
+
+// ───────────────────────── USER PROFILE ─────────────────────────
+export const getUserProfile = (token) =>
+  call('getUserProfile', { token })
+
+export const updateUserProfile = (payload) =>
+  call('updateUserProfile', payload)
+
+// ───────────────────────── MY BOOKS ─────────────────────────
+export const addBook = (payload) =>
+  call('addBook', payload)
+
+export const updateBook = (payload) =>
+  call('updateBook', payload)
+
+export const deleteBook = (payload) =>
+  call('deleteBook', payload)
+
+export const getMyBooks = (token) =>
+  call('getMyBooks', { token })
+
+export const createConnectionRequest = (payload) => call('createConnectionRequest', payload)
+export const getMyConnections = (token) => call('getMyConnections', { token })
+export const respondToConnectionRequest = (payload) => call('respondToConnectionRequest', payload)
+export const getMyConversations = (token) => call('getMyConversations', { token })
+export const getMessages = (token, connectionId, page, pageSize) =>
+  call('getMessages', { token, connectionId, page, pageSize })
+export const sendMessage = (payload) => call('sendMessage', payload)
+export const markMessagesRead = (payload) => call('markMessagesRead', payload)
+export const closeConnection = (payload) => call('closeConnection', payload)
+export const blockUser = (payload) => call('blockUser', payload)
+export const reportConversation = (payload) => call('reportConversation', payload)
+
+// ───────────────────────── ORDERS ─────────────────────────
+export const createOrder = (payload) =>
+  call('createOrder', payload)
+
+export const cancelOrder = (payload) =>
+  call('cancelOrder', payload)
+
+export const getMyOrders = (token) =>
+  call('getMyOrders', { token })
+
+// ───────────────────────── EXCHANGES (USER) ─────────────────────────
+export const createExchange = (payload) =>
+  call('createExchange', payload)
+
+export const getMyExchanges = (token) =>
+  call('getMyExchanges', { token })
+
+export const ownerApproveExchange = (payload) =>
+  call('ownerApproveExchange', payload)
+
+export const ownerRejectExchange = (payload) =>
+  call('ownerRejectExchange', payload)
+
+export const submitInboundTracking = (payload) =>
+  call('submitInboundTracking', payload)
+
+export const saveMyExchangeAddress = (payload) =>
+  call('saveMyExchangeAddress', payload)
+
+export const getMyExchangeAddress = (token, exchangeId) =>
+  call('getMyExchangeAddress', { token, exchangeId })
+
+export const getMyExchangeShipments = (token, exchangeId) =>
+  call('getMyExchangeShipments', { token, exchangeId })
+
+export const confirmExchangeReceipt = (payload) =>
+  call('confirmExchangeReceipt', payload)
+
+export const reportExchangeProblem = (payload) =>
+  call('reportExchangeProblem', payload)
+
+export const getExchangeCentre = (token) =>
+  call('getExchangeCentre', { token })
+
+// ───────────────────────── NOTIFICATIONS ─────────────────────────
+export const getMyNotifications = (token) =>
+  call('getMyNotifications', { token })
+
+export const markNotificationRead = (payload) =>
+  call('markNotificationRead', payload)
+
+export const markAllNotificationsRead = (token) =>
+  call('markAllNotificationsRead', { token })
+
+// ───────────────────────── REPORTS ─────────────────────────
+export const submitReport = (payload) =>
+  call('submitReport', payload)
+
+// ───────────────────────── ADMIN ─────────────────────────
+export const getDashboardStats = (token) =>
+  call('getDashboardStats', { token })
+
+export const getAllUsers = (token, status) =>
+  call('getAllUsers', { token, ...(status ? { status } : {}) })
+
+export const updateUserStatus = (payload) =>
+  call('updateUserStatus', payload)
+
+export const getAllBooks = (token, status) =>
+  call('getAllBooks', { token, ...(status ? { status } : {}) })
+
+export const approveBook = (payload) =>
+  call('approveBook', payload)
+
+export const rejectBook = (payload) =>
+  call('rejectBook', payload)
+
+export const adminDeleteBook = (payload) =>
+  call('adminDeleteBook', payload)
+
+export const getAllOrders = (token, status) =>
+  call('getAllOrders', { token, ...(status ? { status } : {}) })
+
+export const updateOrderStatus = (payload) =>
+  call('updateOrderStatus', payload)
+
+export const getAllExchanges = (token, status) =>
+  call('getAllExchanges', { token, ...(status ? { status } : {}) })
+
+export const getPendingExchanges = (token, status) =>
+  call('getPendingExchanges', { token, ...(status ? { status } : {}) })
+
+export const getAdminExchangeDetails = (token, exchangeId) =>
+  call('getAdminExchangeDetails', { token, exchangeId })
+
+export const approveExchange = (payload) =>
+  call('approveExchange', payload)
+
+export const rejectExchange = (payload) =>
+  call('rejectExchange', payload)
+
+export const adminRecordInboundReceipt = (payload) =>
+  call('adminRecordInboundReceipt', payload)
+
+export const adminRecordInspection = (payload) =>
+  call('adminRecordInspection', payload)
+
+export const adminCreateShipment = (payload) =>
+  call('adminCreateShipment', payload)
+
+export const adminUpdateShipment = (payload) =>
+  call('adminUpdateShipment', payload)
+
+export const adminUpdateShipmentStatus = (payload) =>
+  call('adminUpdateShipmentStatus', payload)
+
+export const adminRecordOutboundDispatch = (payload) =>
+  call('adminRecordOutboundDispatch', payload)
+
+export const adminResolveExchangeDispute = (payload) =>
+  call('adminResolveExchangeDispute', payload)
+
+export const adminCancelExchange = (payload) =>
+  call('adminCancelExchange', payload)
+
+export const adminSetExchangeCentre = (payload) =>
+  call('adminSetExchangeCentre', payload)
+
+export const getAllReports = (token, status) =>
+  call('getAllReports', { token, ...(status ? { status } : {}) })
+
+export const updateReportStatus = (payload) =>
+  call('updateReportStatus', payload)
+
+export const getReportedConversations = (token) =>
+  call('getReportedConversations', { token })
+export const getReportedConversation = (token, reportId) =>
+  call('getReportedConversation', { token, reportId })
+export const resolveConversationReport = (payload) =>
+  call('resolveConversationReport', payload)
