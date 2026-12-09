@@ -52,7 +52,7 @@ var SHEET = {
 
 var HEADERS = {
   USERS: ['UserID', 'Name', 'Email', 'Phone', 'District', 'Role', 'Status', 'JoinedDate', 'PasswordHash', 'Salt'],
-  BOOKS: ['BookID', 'SellerID', 'Title', 'Author', 'Category', 'Condition', 'ImageURL', 'ListingType', 'Price', 'Status', 'District', 'AddedDate', 'ReservedExchangeID'],
+  BOOKS: ['BookID', 'SellerID', 'Title', 'Author', 'Category', 'Condition', 'ImageURL', 'ListingType', 'Price', 'Status', 'District', 'AddedDate', 'ReservedExchangeID', 'RejectionReason'],
   ORDERS: ['OrderID', 'BookID', 'BuyerID', 'SellerID', 'Date', 'Amount', 'PaymentStatus', 'OrderStatus'],
   EXCHANGE: [
     'ExchangeID', 'OfferedBookID', 'OfferedByUserID', 'WantedBookID', 'WantedFromUserID',
@@ -1013,7 +1013,8 @@ function rejectBook(p) {
   var book = getBookOrFail_(p.bookId);
   if (book.Status !== BOOK_STATUS.PENDING && book.Status !== BOOK_STATUS.AVAILABLE) fail_('Only pending or available books can be rejected');
   if (book.ReservedExchangeID) fail_('This book is reserved for an exchange. Cancel the exchange first.');
-  updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.REJECTED });
+  var reason = str_(p.reason, 'Reason', { required: true, min: 5, max: 500 });
+  updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.REJECTED, RejectionReason: reason });
   return { message: 'Book rejected', data: { BookID: book.BookID, Status: BOOK_STATUS.REJECTED } };
 }
 

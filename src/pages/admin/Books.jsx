@@ -197,6 +197,11 @@ const AdminBooks = () => {
                         {book.Category ? ` • ${book.Category}` : ''}
                         {book.District ? ` • ${book.District}` : ''}
                       </p>
+                      {book.Status === 'Rejected' && book.RejectionReason && (
+                        <p className="text-xs text-red-700 mt-1">
+                          Rejection reason: {book.RejectionReason}
+                        </p>
+                      )}
                     </div>
                   </div>
 
