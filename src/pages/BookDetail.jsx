@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { getBookById, createConnectionRequest, deleteBook } from '../api/endpoints'
+import { getBookById, createConnectionRequest, deleteBook, getMyBooks } from '../api/endpoints'
 import { requestNotificationRefresh } from '../contexts/NotificationContext'
 import { useToast } from '../components/common/Toast'
 import BookCover from '../components/common/BookCover'
@@ -9,8 +9,8 @@ import Button from '../components/common/Button'
 import Card from '../components/common/Card'
 import ConditionBadge from '../components/common/ConditionBadge'
 import StatusBadge from '../components/common/StatusBadge'
-import { MapPin, ShoppingBag, RefreshCw, Edit, Trash2 } from 'lucide-react'
-import { toObject } from '../utils/normalize'
+import { MapPin, ShoppingBag, RefreshCw, Edit, Trash2, X } from 'lucide-react'
+import { toList, toObject } from '../utils/normalize'
 
 const Toast = useToast
 
@@ -23,12 +23,33 @@ const BookDetail = () => {
   const [loading, setLoading] = useState(true)
   const [action, setAction] = useState(null)
   const [error, setError] = useState('')
+  const [exchangeOpen, setExchangeOpen] = useState(false)
+  const [offeredBooks, setOfferedBooks] = useState([])
+  const [offeredBookId, setOfferedBookId] = useState('')
+  const [exchangeMessage, setExchangeMessage] = useState('')
+  const [loadingMyBooks, setLoadingMyBooks] = useState(false)
   const toast = Toast()
 
   useEffect(() => {
     loadBook()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, userToken])
+
+  useEffect(() => {
+    if (!exchangeOpen || !userToken) return undefined
+    let active = true
+    setLoadingMyBooks(true)
+    getMyBooks(userToken).then((result) => {
+      if (!active) return
+      const eligible = toList(result, ['books']).filter((item) =>
+        item.Status === 'Available' && !item.ReservedExchangeID && /exchange/i.test(String(item.ListingType || '')) && item.BookID !== id,
+      )
+      setOfferedBooks(eligible)
+    }).catch((err) => {
+      if (active) toast.error(err.message || 'Could not load your eligible books')
+    }).finally(() => { if (active) setLoadingMyBooks(false) })
+    return () => { active = false }
+  }, [exchangeOpen, userToken, id])
 
   const loadBook = async () => {
     setLoading(true)
@@ -56,7 +77,7 @@ const BookDetail = () => {
       await createConnectionRequest({ token: userToken, connectionType: 'SALE_ENQUIRY', bookId: id })
       requestNotificationRefresh()
       toast.success('Enquiry sent. The seller can accept it to start a chat.')
-      navigate('/connections')
+      navigate('/connections?tab=sent')
     } catch (err) {
       toast.error(err.message || 'Could not contact the seller')
     } finally {
@@ -70,7 +91,30 @@ const BookDetail = () => {
       navigate('/login', { state: { from: location.pathname } })
       return
     }
-    navigate(`/exchange/${id}`)
+    setExchangeOpen(true)
+  }
+
+  const submitExchangeRequest = async (event) => {
+    event.preventDefault()
+    if (!offeredBookId || action === 'exchange') return
+    setAction('exchange')
+    try {
+      await createConnectionRequest({
+        token: userToken,
+        bookId: id,
+        connectionType: 'BOOK_EXCHANGE',
+        offeredBookId,
+        message: exchangeMessage.trim(),
+      })
+      requestNotificationRefresh()
+      toast.success('Exchange request sent. Its status will appear in My Connections.')
+      setExchangeOpen(false)
+      navigate('/connections?tab=sent')
+    } catch (err) {
+      toast.error(err.message || 'Could not send exchange request')
+    } finally {
+      setAction(null)
+    }
   }
 
   const handleDelete = async () => {
@@ -272,6 +316,34 @@ const BookDetail = () => {
           )}
         </div>
       </div>
+
+      {exchangeOpen && (
+        <div className="fixed inset-0 z-[80] bg-charcoal/55 backdrop-blur-sm p-3 sm:p-6 flex items-center justify-center" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setExchangeOpen(false) }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="exchange-modal-title" className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl bg-white shadow-card">
+            <div className="sticky top-0 z-10 flex items-center justify-between bg-white/95 border-b border-charcoal/10 p-5">
+              <div><h2 id="exchange-modal-title" className="font-serif font-bold text-xl text-charcoal">Request exchange</h2><p className="text-sm text-charcoal/55">Choose a book you own to offer.</p></div>
+              <button type="button" onClick={() => setExchangeOpen(false)} aria-label="Close exchange request" className="p-2 rounded-xl hover:bg-cream"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-5 sm:p-6 space-y-5">
+              <div className="flex gap-4 rounded-2xl bg-cream p-4">
+                <BookCover imageURL={book.ImageURL} alt={book.Title} className="w-20 h-28 rounded-xl object-cover bg-sage shrink-0" />
+                <div><p className="text-xs uppercase tracking-wide text-forest font-semibold">Requested book</p><h3 className="font-serif font-semibold text-charcoal mt-1">{book.Title}</h3><p className="text-sm text-charcoal/60">by {book.Author}</p><p className="text-xs text-charcoal/50 mt-1">{book.Condition} · {book.Category}</p></div>
+              </div>
+              {loadingMyBooks ? <div className="space-y-3"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div> : offeredBooks.length === 0 ? (
+                <div className="rounded-2xl border border-charcoal/10 p-5 text-center"><p className="font-medium text-charcoal">No eligible books to offer</p><p className="text-sm text-charcoal/55 mt-1">Add an available book listed for Exchange or Sell &amp; Exchange first.</p><Link to="/add-book" onClick={() => setExchangeOpen(false)} className="inline-block mt-3 text-sm font-medium text-forest hover:underline">Add a book</Link></div>
+              ) : (
+                <form onSubmit={submitExchangeRequest} className="space-y-4">
+                  <fieldset className="space-y-2"><legend className="text-sm font-semibold text-charcoal mb-2">Select your offer</legend>
+                    {offeredBooks.map((item) => <label key={item.BookID} className={`flex items-center gap-3 p-3 rounded-2xl border cursor-pointer transition-colors ${offeredBookId === item.BookID ? 'border-forest bg-sage/35' : 'border-charcoal/10 hover:border-forest/40'}`}><input type="radio" name="offeredBook" value={item.BookID} checked={offeredBookId === item.BookID} onChange={(event) => setOfferedBookId(event.target.value)} className="accent-forest" /><BookCover imageURL={item.ImageURL} alt={item.Title} className="w-12 h-16 rounded-lg object-cover bg-sage" /><span className="min-w-0"><span className="block font-medium text-sm text-charcoal truncate">{item.Title}</span><span className="block text-xs text-charcoal/55">{item.Author} · {item.Condition}</span></span></label>)}
+                  </fieldset>
+                  <label className="block text-sm font-medium text-charcoal">Optional message<textarea value={exchangeMessage} onChange={(event) => setExchangeMessage(event.target.value)} maxLength={3000} rows={3} placeholder="Add a note for the book owner" className="mt-1.5 w-full rounded-xl border border-charcoal/10 bg-cream px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-forest" /></label>
+                  <Button type="submit" loading={action === 'exchange'} disabled={!offeredBookId || action === 'exchange'} className="w-full">Send exchange request</Button>
+                </form>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

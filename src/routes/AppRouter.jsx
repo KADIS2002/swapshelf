@@ -18,7 +18,6 @@ import Books from '../pages/Books'
 import BookDetail from '../pages/BookDetail'
 import AddBook from '../pages/AddBook'
 import EditBook from '../pages/EditBook'
-import Exchange from '../pages/Exchange'
 import Profile from '../pages/Profile'
 import MyBooks from '../pages/MyBooks'
 import Connections from '../pages/Connections'
@@ -77,11 +76,12 @@ const AppRouter = () => {
           <Route path="my-books" element={<MyBooks />} />
           <Route path="connections" element={<Connections />} />
           <Route path="connections/:id" element={<ConnectionChat />} />
+          <Route path="messages" element={<ConnectionChat />} />
+          <Route path="messages/:id" element={<ConnectionChat />} />
           <Route path="notifications" element={<Notifications />} />
           <Route path="report" element={<Report />} />
           <Route path="add-book" element={<AddBook />} />
           <Route path="edit-book/:id" element={<EditBook />} />
-          <Route path="exchange/:id" element={<Exchange />} />
         </Route>
 
         {/* Admin routes */}

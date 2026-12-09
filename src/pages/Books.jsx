@@ -287,7 +287,7 @@ const Books = () => {
                   }}
                   className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                 >
-                  <option value="">Buy or exchange</option>
+                  <option value="">Sale or exchange</option>
                   {LISTING_TYPES.map((option) => (
                     <option key={option} value={option}>
                       {option}

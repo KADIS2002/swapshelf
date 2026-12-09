@@ -109,8 +109,12 @@ function connectionView_(connection, books, users) {
   var requester = users[connection.RequesterID], owner = users[connection.OwnerID];
   out.BookTitle = book ? book.Title : '(deleted book)';
   out.BookImage = book ? book.ImageURL : '';
+  out.BookAuthor = book ? book.Author : '';
+  out.BookCondition = book ? book.Condition : '';
   out.OfferedBookTitle = offered ? offered.Title : '';
   out.OfferedBookImage = offered ? offered.ImageURL : '';
+  out.OfferedBookAuthor = offered ? offered.Author : '';
+  out.OfferedBookCondition = offered ? offered.Condition : '';
   out.RequesterName = requester ? requester.Name : 'Unknown';
   out.OwnerName = owner ? owner.Name : 'Unknown';
   out.Message = connection.InitialMessage || '';
@@ -155,6 +159,10 @@ function respondToConnectionRequest(p) {
     decision === 'ACCEPT' ? 'Connection accepted' : 'Connection rejected',
     decision === 'ACCEPT' ? owner.Name + ' accepted your request. You can now chat.' : owner.Name + ' rejected your request.',
     decision === 'ACCEPT' ? 'SUCCESS' : 'INFO');
+  if (decision === 'ACCEPT') {
+    notifyConnection_(owner.UserID, connection.ConnectionID, 'Conversation ready',
+      'You accepted the request. The private conversation is ready.', 'SUCCESS');
+  }
   return { message: decision === 'ACCEPT' ? 'Connection accepted' : 'Connection rejected', data: { ConnectionID: id, Status: next } };
 }
 

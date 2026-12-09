@@ -10,6 +10,15 @@ const typeDot = {
   INFO: 'bg-forest/50',
 }
 
+const notificationTarget = (notification) => {
+  if (!notification.ConnectionID) return '/notifications'
+  if (notification.Title === 'New sale enquiry' || notification.Title === 'New exchange request') return '/connections?tab=received'
+  if (notification.Title === 'Connection rejected') return '/connections?tab=rejected'
+  if (notification.Title === 'Conversation closed' || notification.Title === 'Conversation blocked') return '/connections?tab=closed'
+  if (notification.Title === 'Connection accepted' || notification.Title === 'Conversation ready' || notification.Title === 'New chat message') return `/messages/${notification.ConnectionID}`
+  return '/connections'
+}
+
 const timeAgo = (value) => {
   if (!value) return ''
   const date = new Date(String(value).replace(' ', 'T'))
@@ -83,7 +92,7 @@ const NotificationBell = () => {
               notifications.slice(0, 8).map((n) => (
                 <Link
                   key={n.NotificationID}
-                  to={n.ConnectionID ? (n.Type === 'ACTION' ? '/connections' : `/connections/${n.ConnectionID}`) : '/notifications'}
+                  to={notificationTarget(n)}
                   onClick={() => {
                     setOpen(false)
                     if (!n.IsRead) markRead(n.NotificationID)

@@ -127,7 +127,7 @@ export const useNotifications = () => {
   return ctx
 }
 
-// Call after any exchange action so the bell updates without waiting for the
+// Call after any connection action so the bell updates without waiting for the
 // next poll.
 export function requestNotificationRefresh() {
   window.dispatchEvent(new CustomEvent('swapshelf:notifications-refresh'))

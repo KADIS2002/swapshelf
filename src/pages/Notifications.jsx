@@ -13,6 +13,14 @@ const typeStyle = {
   INFO: 'border-l-forest/40',
 }
 
+const notificationTarget = (notification) => {
+  if (notification.Title === 'New sale enquiry' || notification.Title === 'New exchange request') return '/connections?tab=received'
+  if (notification.Title === 'Connection rejected') return '/connections?tab=rejected'
+  if (notification.Title === 'Conversation closed' || notification.Title === 'Conversation blocked') return '/connections?tab=closed'
+  if (notification.Title === 'Connection accepted' || notification.Title === 'Conversation ready' || notification.Title === 'New chat message') return `/messages/${notification.ConnectionID}`
+  return '/connections'
+}
+
 const formatDate = (value) => {
   if (!value) return ''
   const date = new Date(String(value).replace(' ', 'T'))
@@ -115,7 +123,7 @@ const Notifications = () => {
                 <div className="flex items-center gap-2 shrink-0">
                   {n.ConnectionID && (
                     <Link
-                      to={`/connections${n.Type === 'ACTION' ? '' : `/${n.ConnectionID}`}`}
+                      to={notificationTarget(n)}
                       className="inline-flex items-center gap-1 text-xs font-medium text-forest hover:underline"
                     >
                       <BookOpen className="w-3.5 h-3.5" /> Open connection
