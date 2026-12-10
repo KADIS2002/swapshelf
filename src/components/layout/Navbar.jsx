@@ -78,7 +78,10 @@ const Navbar = () => {
             {userToken && (
               <>
                 <Link to="/my-books" className={linkClass('/my-books')}>
-                  My Books
+                  My Listings
+                </Link>
+                <Link to="/my-deals" className={linkClass('/my-deals')}>
+                  My Deals
                 </Link>
                 <Link to="/connections" className={linkClass('/connections')}>
                   My Connections
@@ -199,7 +202,14 @@ const Navbar = () => {
                       onClick={() => setOpen(false)}
                       className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-charcoal/70 hover:bg-sage hover:text-forest transition-colors font-sans text-sm"
                     >
-                      <ShoppingBag className="w-4 h-4" /> My Books
+                      <ShoppingBag className="w-4 h-4" /> My Listings
+                    </Link>
+                    <Link
+                      to="/my-deals"
+                      onClick={() => setOpen(false)}
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-charcoal/70 hover:bg-sage hover:text-forest transition-colors font-sans text-sm"
+                    >
+                      <ShoppingBag className="w-4 h-4" /> My Deals
                     </Link>
                     <Link
                       to="/connections"

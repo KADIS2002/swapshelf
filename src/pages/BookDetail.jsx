@@ -14,11 +14,6 @@ import { toObject } from '../utils/normalize'
 
 const Toast = useToast
 
-const draftFor = (intent, title) =>
-  intent === 'BUY'
-    ? `Hi! I'm interested in buying your book ${title}. Is it still available?`
-    : "Hi! I'm interested in exchanging a book with you. Is this book available for exchange?"
-
 const chatContextKey = (connectionId) => `swapshelf:chat-context:${connectionId}`
 
 const storeChatContext = (connectionId, context) => {
@@ -137,7 +132,6 @@ const BookDetail = () => {
         throw { message: 'The server did not return a conversation ID for this book.' }
       }
 
-      const draft = draftFor(intent, book.Title)
       const context = {
         conversationId: connectionId,
         conversationID: connectionId,
@@ -149,6 +143,7 @@ const BookDetail = () => {
         bookAuthor: result?.BookAuthor || book.Author || '',
         bookCondition: result?.BookCondition || book.Condition || '',
         bookListingType: result?.BookListingType || book.ListingType || '',
+        bookStatus: result?.BookStatus || book.Status || '',
         ownerName: book.SellerName || '',
         connectionType: result?.ConnectionIntent || intent, // BUY | EXCHANGE
         intent: result?.ConnectionIntent || intent,
@@ -156,18 +151,12 @@ const BookDetail = () => {
       }
 
       storeChatContext(connectionId, context)
-      try {
-        window.sessionStorage.setItem(`swapshelf:chat-draft:${connectionId}`, draft)
-      } catch {
-        // Session storage can be unavailable in private modes; router state
-        // below still carries the pre-filled message.
-      }
 
       requestNotificationRefresh()
 
       // Use the project's existing chat route: /messages/:id.
       navigate(`/messages/${connectionId}`, {
-        state: { ...context, draft },
+        state: context,
       })
     } catch (err) {
       const message = conversationErrorMessage(err)
@@ -347,7 +336,7 @@ const BookDetail = () => {
                   onClick={() => openConversation('BUY')}
                   className="w-full"
                 >
-                  <ShoppingBag className="w-4 h-4 mr-2" /> BUY THIS BOOK
+                  <ShoppingBag className="w-4 h-4 mr-2" /> CONTACT OWNER
                 </Button>
               )}
               {isExchange && (

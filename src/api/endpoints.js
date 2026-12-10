@@ -101,11 +101,11 @@ export const getBooks = (params = {}) =>
 export const getBookById = (bookId, token) =>
   call('getBookById', { bookId, ...(token ? { token } : {}) })
 
-export const searchBooks = (query) =>
-  call('searchBooks', { query })
+export const searchBooks = (query, token) =>
+  call('searchBooks', { query, ...(token ? { token } : {}) })
 
-export const filterBooks = (category) =>
-  call('filterBooks', { category })
+export const filterBooks = (category, token) =>
+  call('filterBooks', { category, ...(token ? { token } : {}) })
 
 // ───────────────────────── USER PROFILE ─────────────────────────
 export const getUserProfile = (token) =>
@@ -135,6 +135,11 @@ export const getMyConversations = (token) => call('getMyConversations', { token 
 export const getMessages = (token, connectionId, page, pageSize) =>
   call('getMessages', { token, connectionId, page, pageSize })
 export const sendMessage = (payload) => call('sendMessage', payload)
+export const initiateBookDeal = (payload) => call('initiateBookDeal', payload)
+export const respondToBookDeal = (payload) => call('respondToBookDeal', payload)
+export const updateReservedDealStatus = (payload) => call('updateReservedDealStatus', payload)
+export const getMyBuyerConfirmations = (token) => call('getMyBuyerConfirmations', { token })
+export const respondToBuyerConfirmation = (payload) => call('respondToBuyerConfirmation', payload)
 export const markMessagesRead = (payload) => call('markMessagesRead', payload)
 export const closeConnection = (payload) => call('closeConnection', payload)
 export const blockUser = (payload) => call('blockUser', payload)
@@ -201,6 +206,9 @@ export const submitReport = (payload) =>
 // ───────────────────────── ADMIN ─────────────────────────
 export const getDashboardStats = (token) =>
   call('getDashboardStats', { token })
+export const getAdminTransactions = (token) => call('getAdminTransactions', { token })
+export const adminRestoreListing = (payload) => call('adminRestoreListing', payload)
+export const adminReviewTransaction = (payload) => call('adminReviewTransaction', payload)
 
 export const getAllUsers = (token, status) =>
   call('getAllUsers', { token, ...(status ? { status } : {}) })

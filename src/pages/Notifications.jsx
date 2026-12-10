@@ -14,6 +14,8 @@ const typeStyle = {
 }
 
 const notificationTarget = (notification) => {
+  if (notification.Title === 'Buyer confirmation required' || notification.ReminderType === 'BUYER_CONFIRMATION_48H') return '/my-deals'
+  if (notification.ReminderType) return `/messages/${notification.ConnectionID}`
   if (notification.Title === 'New buying enquiry' || notification.Title === 'New exchange enquiry') return `/messages/${notification.ConnectionID}`
   if (notification.Title === 'New sale enquiry' || notification.Title === 'New exchange request') return '/connections?tab=received'
   if (notification.Title === 'Connection rejected') return '/connections?tab=rejected'

@@ -2,7 +2,7 @@
 
 ## Data preservation
 
-The connection migration is additive. `migrateConnectionDatabase()` creates the `CONNECTIONS`, `MESSAGES`, `NOTIFICATIONS`, `USER_BLOCKS`, `CONVERSATION_REPORTS`, and `CONNECTION_AUDIT` tabs and appends only missing headers. It does not alter book statuses or delete/rewrite `USERS`, `BOOKS`, `ORDERS`, `EXCHANGE`, reports, or legacy notification/message records. Existing transaction rows remain historical records and are not imported as chat connections. The older `CONNECTION_MESSAGES` and `EXCHANGE_NOTIFICATIONS` tabs are retained as legacy data.
+The connection migration is additive. `migrateConnectionDatabase()` ensures the existing `BOOKS`, `CONNECTIONS`, `MESSAGES`, `NOTIFICATIONS`, `USER_BLOCKS`, `CONVERSATION_REPORTS`, and `CONNECTION_AUDIT` tabs have their required headers, appending only missing columns. It does not alter book statuses or delete/rewrite `USERS`, `BOOKS`, `ORDERS`, `EXCHANGE`, reports, or legacy notification/message records. Existing transaction rows remain historical records and are not imported as chat connections. The older `CONNECTION_MESSAGES` and `EXCHANGE_NOTIFICATIONS` tabs are retained as legacy data.
 
 ## Rollout
 
@@ -62,7 +62,7 @@ Run the checker:
 npm run check:backend
 ```
 
-It reads the API URL from `src/api/client.js`, compares the live `CONFIG.VERSION` with `backend/Code.gs`, and probes every chat action.
+It reads the API URL from `src/api/client.js`, compares the live `CONFIG.VERSION` with `backend/Code.gs`, and probes the chat and transaction actions.
 
 Expected result once the backend is live:
 
@@ -78,6 +78,14 @@ While the deployment is stale it reports `deployed version 1.0.0` and `Unknown a
 
 New interactions write only to `CONNECTIONS`. Messages write only to `MESSAGES`. Clicking **BUY THIS BOOK** or **REQUEST EXCHANGE** calls `startBookConversation`, which opens an accepted private conversation immediately (creating it on first use and reusing the existing thread between the same two users for the same book, updating its intent to the button clicked). Chat read/write actions recheck that the caller is one of the two participants and the connection is accepted. Book availability is controlled by the owner through the listing editor; contacting an owner never changes it automatically.
 
+Book deal requests reuse the existing `CONNECTIONS` sheet. The additive migration appends deal identity, initiation, reservation, owner response (`OwnerResponse`, `OwnerResponseAt`), follow-up, and completion columns there, plus `ReservationDate`, `FollowUpDate`, and `CompletedDate` to `BOOKS`. `DealInitiatedAt` records the deal creation time. `initiateBookDeal` requires an authenticated interested user; `respondToBookDeal` requires the current book owner. Confirming availability records `DealStatus=OWNER_CONFIRMED`, checks book status under the existing script lock, sets the existing `BOOKS.Status` to `Reserved`, and records the response and reservation timestamps. Marking the book unavailable does not reserve it and blocks further requests while it remains unavailable. No new sheet or payment/delivery flow is introduced.
+
+The owner's **My Listings** page shows every listing and its current status. Reserved listings show their age, a status alert from day 5, and an urgent alert from day 7. The owner can mark a listing sold/exchanged (with confirmation), keep negotiating, or make it available again. These are authenticated backend updates. Sold/exchanged books remain in the existing sheets as history and are excluded from active listings. When a deal has an associated buyer, completion changes its deal status to `AWAITING_BUYER_CONFIRMATION` and sends an in-app notification. Buyers use **My Deals** to confirm or report an issue; only the recorded buyer can respond. Confirmation records `BuyerConfirmedAt` and changes the deal to `CONFIRMED`; an issue records its details and timestamp, changes the deal to `DISPUTED`, notifies active admins, and appears in the admin dashboard. A buyer reminder is delivered once after 48 hours if no response is recorded.
+
+Reservation reminder history is appended to the existing `NOTIFICATIONS` sheet with `ReminderDealID`, `ReminderType`, `DeliveryStatus`, and `CreatedAt`. The hourly installable trigger writes 24-hour, 3-day, 5-day, and urgent 7-day reminders to the same in-app notification feed that the frontend already polls. It never changes a book's status. `migrateConnectionDatabase()` adds missing columns and installs exactly one reminder trigger (duplicate handler triggers are removed first). After deploying, run `migrateConnectionDatabase()` once from the Apps Script editor and then run `testReservationReminderScheduling()` to check the timing thresholds and confirm that exactly one trigger exists. There is no existing email sender or notification preference setting in this project, so reminders use the existing in-app panel.
+
 `MESSAGES` stores `MessageID, ConnectionID, SenderID, ReceiverID, Message, CreatedAt, IsRead`. Rows from an older sheet that used a `MessageText` column are still read correctly, and the migration appends the `Message` column without deleting the old one. The API returns both `Message` and `MessageText` for older frontend builds.
 
 Legacy order and central-exchange API routes are no longer exposed. Their sheets and implementation files remain in place for historical preservation. Admin book moderation and user management remain available.
+
+Admin transaction management uses the existing admin token and role checks. It reads deal rows from `CONNECTIONS`, enriches them from `BOOKS` and `USERS`, and includes listing, confirmation, reservation, and dispute statistics in `getDashboardStats`. Admin review notes and timestamps are stored additively on the same connection rows. Listing restoration updates `BOOKS.Status` while retaining the deal row and audit trail; disputed listings cannot be restored until reviewed. No additional sheet is created.

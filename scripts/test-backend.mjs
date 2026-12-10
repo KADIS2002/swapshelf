@@ -156,6 +156,7 @@ function makeSandbox() {
     spreadsheet: new FakeSpreadsheet(),
     properties: new Map(),
     cache: new Map(),
+    triggers: [],
   }
 
   const sandbox = {
@@ -166,6 +167,22 @@ function makeSandbox() {
     SpreadsheetApp: { getActiveSpreadsheet: () => state.spreadsheet },
     Session: { getScriptTimeZone: () => 'Asia/Kolkata', getActiveUser: () => ({ getEmail: () => '' }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    ScriptApp: {
+      getProjectTriggers: () => state.triggers.slice(),
+      deleteTrigger: (trigger) => { state.triggers = state.triggers.filter((item) => item.getUniqueId() !== trigger.getUniqueId()) },
+      newTrigger: (handler) => {
+        const builder = {
+          timeBased: () => builder,
+          everyHours: (hours) => { builder.hours = hours; return builder },
+          create: () => {
+            const trigger = { handler, hours: builder.hours, id: `TR${state.triggers.length + 1}`, getHandlerFunction() { return this.handler }, getUniqueId() { return this.id } }
+            state.triggers.push(trigger)
+            return trigger
+          },
+        }
+        return builder
+      },
+    },
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => (state.properties.has(k) ? state.properties.get(k) : null),
@@ -318,7 +335,7 @@ test('health check reports the new backend version', () => {
   const response = context.doGet({ parameter: {} })
   const body = JSON.parse(response.getContent())
   assertEqual(body.data.version, context.CONFIG.VERSION, 'health version')
-  assertEqual(context.CONFIG.VERSION, '3.2.0', 'VERSION constant')
+  assertEqual(context.CONFIG.VERSION, '3.3.0', 'VERSION constant')
 })
 
 test('migration creates CONNECTIONS and MESSAGES with the required columns', () => {
@@ -727,6 +744,33 @@ test('existing APIs still work', () => {
   assertIncludes(body.error, 'Email is required', 'login validation')
 })
 
+test('authenticated marketplace queries hide the current owner before search, filters, and pagination', () => {
+  const asOwner = ok('getBooks', { token: TOKEN.U001, limit: 1, page: 1 })
+  assertEqual(asOwner.total, 3, 'owner-visible marketplace count should exclude own listing')
+  assert(!asOwner.books.some((book) => book.BookID === 'B004'), 'owner listing appeared on marketplace page')
+  const ownerSearch = ok('searchBooks', { token: TOKEN.U001, query: 'My Own Shelf Copy' })
+  assertEqual(ownerSearch.total, 0, 'owner listing appeared in search results')
+  const otherUserSearch = ok('searchBooks', { token: TOKEN.U002, query: 'My Own Shelf Copy' })
+  assertEqual(otherUserSearch.total, 1, 'other user cannot see this listing in search')
+  const otherUserBrowse = ok('getBooks', { token: TOKEN.U002 })
+  assert(otherUserBrowse.books.some((book) => book.BookID === 'B004'), 'another user cannot browse an available listing')
+  const ownerCategory = ok('filterBooks', { token: TOKEN.U001, category: 'Fiction' })
+  assert(!ownerCategory.books.some((book) => book.BookID === 'B004'), 'filterBooks endpoint bypassed owner exclusion')
+  const myListings = ok('getMyBooks', { token: TOKEN.U001 })
+  assert(myListings.some((book) => book.BookID === 'B004'), 'marketplace filtering hid the listing from My Listings')
+  const anonymousSearch = ok('searchBooks', { query: 'My Own Shelf Copy' })
+  assertEqual(anonymousSearch.total, 1, 'anonymous marketplace access changed')
+  const ownerAfterSwitch = ok('getBooks', { token: TOKEN.U001 })
+  assert(!ownerAfterSwitch.books.some((book) => book.BookID === 'B004'), 'owner listing appeared after switching back to this account')
+  denied('getBooks', { token: 'forged.token' }, 401, 'Invalid session')
+
+  const ownListing = rows('BOOKS').find((book) => book.BookID === 'B004')
+  context.updateRecord_('BOOKS', ownListing._row, { SellerID: ' U001 ' })
+  const whitespaceOwner = ok('getBooks', { token: TOKEN.U001 })
+  assert(!whitespaceOwner.books.some((book) => book.BookID === 'B004'), 'whitespace in SellerID bypassed owner exclusion')
+  context.updateRecord_('BOOKS', ownListing._row, { SellerID: 'U001' })
+})
+
 test('missing sheets are recreated instead of crashing an existing API', () => {
   // initializeSheets used to throw for REPORTS because HEADERS had no entry.
   state.spreadsheet.sheets.delete('REPORTS')
@@ -742,6 +786,223 @@ test('unknown actions still return 404 instead of crashing', () => {
 })
 
 /* ───────────────────────── summary ───────────────────────── */
+
+// Exercise complete workflows in an isolated Sheets/auth environment so the
+// legacy compatibility checks above cannot contaminate transaction state.
+const workflow = makeSandbox()
+const wf = workflow.context
+const wfState = workflow.state
+const wfSeed = (name, headers, records = []) => {
+  const sheet = wfState.spreadsheet.insertSheet(name)
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers])
+  records.forEach((record, index) => sheet.getRange(index + 2, 1, 1, headers.length).setValues([headers.map((header) => record[header] === undefined ? '' : record[header])]))
+}
+const wfApi = (action, params = {}) => JSON.parse(wf.doPost({ postData: { contents: JSON.stringify({ action, ...params }) } }).getContent())
+const wfOk = (action, params = {}) => {
+  const response = wfApi(action, params)
+  if (!response.success) throw new Error(`${action} failed: ${response.error} (code ${response.code})`)
+  return response.data
+}
+const wfDenied = (action, params, code, message) => {
+  const response = wfApi(action, params)
+  if (response.success) throw new Error(`${action} unexpectedly succeeded`)
+  if (code) assertEqual(response.code, code, `${action} code`)
+  if (message) assertIncludes(response.error, message, `${action} error`)
+  return response
+}
+const wfRows = (name) => wf.getSheetData(name)
+const wfPeople = [
+  { UserID: 'U101', Name: 'Buyer One', Email: 'buyer1@example.com', Phone: '9876543210', District: 'Kochi', Role: 'User', Status: 'Active', JoinedDate: '2026-01-01', PasswordHash: 'x', Salt: 's' },
+  { UserID: 'U102', Name: 'Book Owner', Email: 'owner@example.com', Phone: '9876543211', District: 'Kozhikode', Role: 'User', Status: 'Active', JoinedDate: '2026-01-01', PasswordHash: 'x', Salt: 's' },
+  { UserID: 'U103', Name: 'Buyer Two', Email: 'buyer2@example.com', Phone: '9876543212', District: 'Thrissur', Role: 'User', Status: 'Active', JoinedDate: '2026-01-01', PasswordHash: 'x', Salt: 's' },
+  { UserID: 'U104', Name: 'Admin One', Email: 'admin@example.com', Phone: '9876543213', District: 'Kochi', Role: 'Admin', Status: 'Active', JoinedDate: '2026-01-01', PasswordHash: 'x', Salt: 's' },
+]
+wfSeed('USERS', wf.HEADERS.USERS, wfPeople)
+wfSeed('BOOKS', wf.HEADERS.BOOKS)
+wf.migrateConnectionDatabase()
+const wfTokens = Object.fromEntries(wfPeople.map((person) => [person.UserID, wf.createToken_(person)]))
+const wfAgeStamp = (hours) => wf.Utilities.formatDate(new Date(Date.now() - hours * 3600000), 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss')
+const wfUpload = (title, listingType = 'Sell') => wfOk('addBook', {
+  token: wfTokens.U102, title, author: 'Workflow Author', category: 'Fiction', condition: 'Good', listingType,
+  price: listingType === 'Exchange' ? 0 : 250,
+})
+const wfApprove = (bookId) => wfOk('approveBook', { token: wfTokens.U104, bookId })
+const wfOpen = (bookId, buyer = 'U101', intent = 'BUY') => wfOk('startBookConversation', { token: wfTokens[buyer], bookId, ownerId: 'U102', connectionType: intent })
+const wfStartDeal = (connectionId, buyer = 'U101') => wfOk('initiateBookDeal', { token: wfTokens[buyer], connectionId })
+const wfOwnerDecision = (connectionId, decision = 'ACCEPT') => wfOk('respondToBookDeal', { token: wfTokens.U102, connectionId, decision })
+
+let saleBook, saleChat, exchangeBook, exchangeChat, issueBook, issueChat
+let declinedBook, declinedChat, releasedBook, releasedChat, raceBook, raceChatA, raceChatB
+let overdueBook, overdueChat, buyerReminderBook, buyerReminderChat
+
+test('integration: upload, approval, public marketplace visibility, and Contact Owner chat', () => {
+  saleBook = wfUpload('Integration Sale Book')
+  assertEqual(saleBook.Status, 'Pending', 'new upload status')
+  assert(!wfOk('getBooks').books.some((book) => book.BookID === saleBook.BookID), 'pending upload became public')
+  wfApprove(saleBook.BookID)
+  assert(wfOk('getBooks').books.some((book) => book.BookID === saleBook.BookID), 'approved listing is not public')
+  saleChat = wfOpen(saleBook.BookID)
+  const message = wfOk('sendMessage', { token: wfTokens.U101, connectionId: saleChat.ConnectionID, messageText: 'Interested in this copy.' })
+  assertEqual(message.SenderID, 'U101', 'existing chat sender')
+  assertEqual(wfOk('getMessages', { token: wfTokens.U102, connectionId: saleChat.ConnectionID }).messages.length, 1, 'owner cannot read existing chat')
+})
+
+test('integration: deal initiation, owner acceptance, single reservation, and owner-only changes', () => {
+  const messageCount = wfRows('MESSAGES').length
+  const deal = wfStartDeal(saleChat.ConnectionID)
+  assert(deal.DealID, 'DealID was not assigned')
+  assertEqual(deal.DealStatus, 'PENDING', 'deal status after initiation')
+  assertEqual(wfRows('MESSAGES').length, messageCount, 'system deal request was stored as an editable user message')
+  const initiatedDeal = wfRows('CONNECTIONS').find((row) => row.ConnectionID === saleChat.ConnectionID)
+  assertEqual(initiatedDeal.DealBookID, saleBook.BookID, 'deal book ID')
+  assertEqual(initiatedDeal.InterestedUserID, 'U101', 'deal buyer ID')
+  assertEqual(initiatedDeal.DealOwnerID, 'U102', 'deal seller ID')
+  assert(initiatedDeal.DealInitiatedAt, 'deal creation timestamp missing')
+  assert(wfRows('NOTIFICATIONS').some((row) => row.UserID === 'U102' && row.ConnectionID === saleChat.ConnectionID && row.Title === 'Book deal requested'), 'owner notification missing')
+  wfDenied('initiateBookDeal', { token: wfTokens.U101, connectionId: saleChat.ConnectionID }, 409, 'already been recorded')
+  wfDenied('respondToBookDeal', { token: wfTokens.U101, connectionId: saleChat.ConnectionID, decision: 'YES' }, 403, 'Only the book owner')
+  wfDenied('initiateBookDeal', { token: wfTokens.U102, connectionId: saleChat.ConnectionID }, 403, 'Only the interested user')
+  const ownerResponse = wfOwnerDecision(saleChat.ConnectionID, 'YES')
+  assertEqual(ownerResponse.OwnerResponse, 'YES', 'owner response value')
+  assertEqual(ownerResponse.DealStatus, 'OWNER_CONFIRMED', 'deal status after owner YES')
+  assert(ownerResponse.OwnerResponseAt, 'owner response timestamp missing')
+  assertEqual(wfRows('MESSAGES').length, messageCount, 'system owner response was stored as an editable user message')
+  assertEqual(wfRows('BOOKS').find((book) => book.BookID === saleBook.BookID).Status, 'Reserved', 'owner acceptance did not reserve book')
+  assert(!wfOk('getBooks').books.some((book) => book.BookID === saleBook.BookID), 'reserved book remained visible in marketplace')
+  assertEqual(wfOk('getMyBooks', { token: wfTokens.U102 }).find((book) => book.BookID === saleBook.BookID).Status, 'Reserved', 'owner My Listings did not show Reserved')
+  assert(wfRows('CONNECTIONS').find((row) => row.ConnectionID === saleChat.ConnectionID).ReservationDate, 'reservation timestamp missing')
+  wfDenied('updateReservedDealStatus', { token: wfTokens.U101, bookId: saleBook.BookID, decision: 'SOLD' }, 403, 'Only the current book owner')
+  const negotiating = wfOk('updateReservedDealStatus', { token: wfTokens.U102, bookId: saleBook.BookID, decision: 'NEGOTIATING' })
+  assertEqual(negotiating.BookStatus, 'Reserved', 'Still Negotiating changed book status')
+  assert(negotiating.FollowUpDate, 'follow-up timestamp missing')
+})
+
+test('integration: sale completion, buyer confirmation, and marketplace removal', () => {
+  wfOk('updateReservedDealStatus', { token: wfTokens.U102, bookId: saleBook.BookID, decision: 'SOLD' })
+  const deal = wfRows('CONNECTIONS').find((row) => row.ConnectionID === saleChat.ConnectionID)
+  const book = wfRows('BOOKS').find((row) => row.BookID === saleBook.BookID)
+  assertEqual(book.Status, 'Sold', 'sale book status')
+  assert(book.CompletedDate && deal.DealCompletedAt, 'sale completion dates missing')
+  assertEqual(deal.DealStatus, 'AWAITING_BUYER_CONFIRMATION', 'sale should await buyer')
+  assert(!wfOk('getBooks').books.some((item) => item.BookID === saleBook.BookID), 'sold book remained in marketplace')
+  const buyerCard = wfOk('getMyBuyerConfirmations', { token: wfTokens.U101 }).find((item) => item.ConnectionID === saleChat.ConnectionID)
+  assertEqual(buyerCard.BuyerPrompt, 'Did you receive this book?', 'sale confirmation prompt')
+  wfDenied('respondToBuyerConfirmation', { token: wfTokens.U103, connectionId: saleChat.ConnectionID, decision: 'CONFIRM' }, 403, 'Only the buyer associated')
+  const response = wfOk('respondToBuyerConfirmation', { token: wfTokens.U101, connectionId: saleChat.ConnectionID, decision: 'CONFIRM' })
+  assertEqual(response.DealStatus, 'CONFIRMED', 'buyer confirm status')
+  assert(wfRows('CONNECTIONS').find((row) => row.ConnectionID === saleChat.ConnectionID).BuyerConfirmedAt, 'buyer confirmation date missing')
+})
+
+test('integration: exchange completion and buyer confirmation', () => {
+  exchangeBook = wfUpload('Integration Exchange Book', 'Exchange')
+  wfApprove(exchangeBook.BookID)
+  exchangeChat = wfOpen(exchangeBook.BookID, 'U101', 'EXCHANGE')
+  wfStartDeal(exchangeChat.ConnectionID)
+  wfOwnerDecision(exchangeChat.ConnectionID)
+  wfOk('updateReservedDealStatus', { token: wfTokens.U102, bookId: exchangeBook.BookID, decision: 'EXCHANGED' })
+  const deal = wfRows('CONNECTIONS').find((row) => row.ConnectionID === exchangeChat.ConnectionID)
+  assertEqual(deal.DealOutcome, 'EXCHANGED', 'exchange outcome')
+  assertEqual(deal.DealStatus, 'AWAITING_BUYER_CONFIRMATION', 'exchange awaits buyer')
+  const buyerCard = wfOk('getMyBuyerConfirmations', { token: wfTokens.U101 }).find((item) => item.ConnectionID === exchangeChat.ConnectionID)
+  assertEqual(buyerCard.BuyerPrompt, 'Did you successfully complete this book exchange?', 'exchange confirmation prompt')
+  wfOk('respondToBuyerConfirmation', { token: wfTokens.U101, connectionId: exchangeChat.ConnectionID, decision: 'CONFIRM' })
+  assertEqual(wfRows('BOOKS').find((item) => item.BookID === exchangeBook.BookID).Status, 'Exchanged', 'exchange status')
+  assert(!wfOk('getBooks').books.some((item) => item.BookID === exchangeBook.BookID), 'exchanged book remained in marketplace')
+})
+
+test('integration: owner NO marks the listing unavailable and notifies buyer; release remains contactable', () => {
+  declinedBook = wfUpload('Integration Declined Book'); wfApprove(declinedBook.BookID)
+  declinedChat = wfOpen(declinedBook.BookID); wfStartDeal(declinedChat.ConnectionID)
+  wfOwnerDecision(declinedChat.ConnectionID, 'NO')
+  const declinedRecord = wfRows('CONNECTIONS').find((item) => item.ConnectionID === declinedChat.ConnectionID)
+  assertEqual(declinedRecord.DealStatus, 'DECLINED', 'declined deal status')
+  assertEqual(declinedRecord.OwnerResponse, 'NO', 'owner NO response was not recorded')
+  assert(declinedRecord.OwnerResponseAt, 'owner NO timestamp missing')
+  assertEqual(wfRows('BOOKS').find((item) => item.BookID === declinedBook.BookID).Status, 'Unavailable', 'owner NO did not mark listing unavailable')
+  assert(!wfOk('getBooks').books.some((item) => item.BookID === declinedBook.BookID), 'unavailable listing remained in marketplace')
+  assert(wfRows('NOTIFICATIONS').some((row) => row.UserID === 'U101' && row.ConnectionID === declinedChat.ConnectionID && row.Title === 'Book unavailable'), 'buyer unavailable notification missing')
+  wfDenied('initiateBookDeal', { token: wfTokens.U101, connectionId: declinedChat.ConnectionID }, 409, 'already been recorded')
+
+  wfOk('updateBook', { token: wfTokens.U102, bookId: declinedBook.BookID, status: 'Available' })
+  const laterBuyerChat = wfOpen(declinedBook.BookID, 'U103')
+  wfStartDeal(laterBuyerChat.ConnectionID, 'U103')
+  assertEqual(wfRows('CONNECTIONS').find((item) => item.ConnectionID === laterBuyerChat.ConnectionID).DealStatus, 'PENDING', 'owner could not reopen listing separately')
+  assertEqual(wfRows('CONNECTIONS').find((item) => item.ConnectionID === declinedChat.ConnectionID).DealStatus, 'DECLINED', 'declined deal status')
+
+  releasedBook = wfUpload('Integration Released Book'); wfApprove(releasedBook.BookID)
+  releasedChat = wfOpen(releasedBook.BookID); wfStartDeal(releasedChat.ConnectionID); wfOwnerDecision(releasedChat.ConnectionID)
+  wfOk('updateReservedDealStatus', { token: wfTokens.U102, bookId: releasedBook.BookID, decision: 'RELEASE' })
+  assertEqual(wfRows('CONNECTIONS').find((item) => item.ConnectionID === releasedChat.ConnectionID).DealStatus, 'RELEASED', 'cancelled deal status')
+  assert(wfOk('getBooks').books.some((item) => item.BookID === releasedBook.BookID), 'released book unavailable in marketplace')
+})
+
+test('integration: duplicate reservation attempts cannot create two accepted deals', () => {
+  raceBook = wfUpload('Integration Reservation Race Book'); wfApprove(raceBook.BookID)
+  raceChatA = wfOpen(raceBook.BookID, 'U101'); raceChatB = wfOpen(raceBook.BookID, 'U103')
+  wfStartDeal(raceChatA.ConnectionID); wfStartDeal(raceChatB.ConnectionID, 'U103')
+  const raceDealIds = wfRows('CONNECTIONS').filter((row) => row.DealBookID === raceBook.BookID).map((row) => row.DealID)
+  assert(new Set(raceDealIds).size === 2, 'deal IDs are not unique')
+  wfOwnerDecision(raceChatA.ConnectionID)
+  wfDenied('respondToBookDeal', { token: wfTokens.U102, connectionId: raceChatB.ConnectionID, decision: 'YES' }, 409, 'Only pending deals')
+  assertEqual(wfRows('CONNECTIONS').find((row) => row.ConnectionID === raceChatB.ConnectionID).DealStatus, 'UNAVAILABLE', 'competing deal stayed actionable')
+  assertEqual(wfRows('CONNECTIONS').filter((row) => row.DealBookID === raceBook.BookID && row.DealStatus === 'OWNER_CONFIRMED').length, 1, 'multiple accepted reservations')
+})
+
+test('integration: overdue reservation reminders are once per period and do not alter reservation', () => {
+  overdueBook = wfUpload('Integration Overdue Book'); wfApprove(overdueBook.BookID)
+  overdueChat = wfOpen(overdueBook.BookID); const started = wfStartDeal(overdueChat.ConnectionID); wfOwnerDecision(overdueChat.ConnectionID)
+  const oldDate = wfAgeStamp(8 * 24)
+  const connection = wfRows('CONNECTIONS').find((row) => row.ConnectionID === overdueChat.ConnectionID)
+  const book = wfRows('BOOKS').find((row) => row.BookID === overdueBook.BookID)
+  wf.updateRecord_('CONNECTIONS', connection._row, { ReservationDate: oldDate })
+  wf.updateRecord_('BOOKS', book._row, { ReservationDate: oldDate })
+  assertEqual(wf.runReservationReminderSweep().delivered, 4, '24h/3d/5d/7d reminders not all delivered')
+  const reminders = () => wfRows('NOTIFICATIONS').filter((item) => item.ReminderDealID === started.DealID)
+  assertEqual(reminders().length, 4, 'reminder history count')
+  assert(reminders().every((item) => item.CreatedAt && item.ReminderType && item.DeliveryStatus === 'DELIVERED'), 'reminder history fields incomplete')
+  assertEqual(wfRows('CONNECTIONS').find((row) => row.ConnectionID === overdueChat.ConnectionID).DealFollowUpStatus, 'URGENT_UPDATE_REQUIRED', 'urgent follow-up flag')
+  assertEqual(wfRows('BOOKS').find((row) => row.BookID === overdueBook.BookID).Status, 'Reserved', 'reminders changed book status')
+  assertEqual(wf.runReservationReminderSweep().delivered, 0, 'duplicate owner reminders delivered')
+  assertEqual(wfOk('getAdminTransactions', { token: wfTokens.U104 }).find((item) => item.DealID === started.DealID).Overdue, true, 'admin overdue flag')
+})
+
+test('integration: buyer confirmation reminder fires once after 48 hours and leaves deal awaiting', () => {
+  buyerReminderBook = wfUpload('Integration Buyer Reminder Book'); wfApprove(buyerReminderBook.BookID)
+  buyerReminderChat = wfOpen(buyerReminderBook.BookID); const started = wfStartDeal(buyerReminderChat.ConnectionID); wfOwnerDecision(buyerReminderChat.ConnectionID)
+  wfOk('updateReservedDealStatus', { token: wfTokens.U102, bookId: buyerReminderBook.BookID, decision: 'SOLD' })
+  const deal = wfRows('CONNECTIONS').find((row) => row.ConnectionID === buyerReminderChat.ConnectionID)
+  wf.updateRecord_('CONNECTIONS', deal._row, { BuyerConfirmationRequestedAt: wfAgeStamp(49) })
+  wf.runReservationReminderSweep()
+  const findReminder = () => wfRows('NOTIFICATIONS').filter((row) => row.ReminderDealID === started.DealID && row.ReminderType === 'BUYER_CONFIRMATION_48H')
+  assertEqual(findReminder().length, 1, '48-hour buyer reminder missing')
+  wf.runReservationReminderSweep()
+  assertEqual(findReminder().length, 1, 'duplicate 48-hour buyer reminder')
+  assertEqual(wfRows('CONNECTIONS').find((row) => row.ConnectionID === buyerReminderChat.ConnectionID).DealStatus, 'AWAITING_BUYER_CONFIRMATION', 'no-response deal status changed')
+})
+
+test('integration: admin authorization, dispute review, dashboard statistics, and history retention', () => {
+  issueBook = wfUpload('Integration Issue Book'); wfApprove(issueBook.BookID)
+  issueChat = wfOpen(issueBook.BookID); const started = wfStartDeal(issueChat.ConnectionID); wfOwnerDecision(issueChat.ConnectionID)
+  wfOk('updateReservedDealStatus', { token: wfTokens.U102, bookId: issueBook.BookID, decision: 'SOLD' })
+  wfOk('respondToBuyerConfirmation', { token: wfTokens.U101, connectionId: issueChat.ConnectionID, decision: 'DISPUTE', issueDetails: 'Book was not received.' })
+  assert(wfRows('NOTIFICATIONS').some((row) => row.UserID === 'U104' && row.Title === 'Buyer reported a deal issue'), 'admin dispute notification missing')
+  wfDenied('getAdminTransactions', { token: wfTokens.U101 }, 403, 'Admin access required')
+  wfDenied('adminReviewTransaction', { token: wfTokens.U101, connectionId: issueChat.ConnectionID, reviewStatus: 'IN_REVIEW' }, 403, 'Admin access required')
+  wfOk('adminReviewTransaction', { token: wfTokens.U104, connectionId: issueChat.ConnectionID, reviewStatus: 'IN_REVIEW', notes: 'Investigating buyer report.' })
+  wfOk('adminReviewTransaction', { token: wfTokens.U104, connectionId: issueChat.ConnectionID, reviewStatus: 'RESOLVED', notes: 'Review completed.' })
+  const beforeRestore = wfOk('getAdminTransactions', { token: wfTokens.U104 })
+  assert(beforeRestore.some((row) => row.DealID === started.DealID && row.DealStatus === 'DISPUTED' && row.AdminReviewNotes === 'Review completed.'), 'admin transaction history/review missing')
+  wfOk('adminRestoreListing', { token: wfTokens.U104, bookId: issueBook.BookID })
+  const afterRestore = wfOk('getAdminTransactions', { token: wfTokens.U104 })
+  assert(afterRestore.some((row) => row.DealID === started.DealID), 'restoring listing deleted transaction history')
+  assertEqual(wfRows('BOOKS').find((row) => row.BookID === issueBook.BookID).Status, 'Available', 'admin restore did not publish listing')
+  const stats = wfOk('getDashboardStats', { token: wfTokens.U104 }).transactionStats
+  for (const key of ['pendingBookApprovals', 'activeListings', 'reservedBooks', 'completedSales', 'completedExchanges', 'awaitingBuyerConfirmation', 'overdueReservations', 'reportedIssues']) assert(stats[key] !== undefined, `dashboard missing ${key}`)
+  assert(stats.completedSales >= 2 && stats.completedExchanges >= 1 && stats.awaitingBuyerConfirmation >= 1 && stats.reportedIssues >= 1, 'dashboard transaction counts are incorrect')
+  const schedulerTest = wf.testReservationReminderScheduling()
+  assert(schedulerTest.passed && schedulerTest.triggerInstalled, 'trigger scheduling verification failed')
+  assertEqual(wfState.triggers.filter((trigger) => trigger.getHandlerFunction() === 'runReservationReminderSweep').length, 1, 'duplicate reminder trigger')
+})
 
 console.log('')
 if (failures.length) {

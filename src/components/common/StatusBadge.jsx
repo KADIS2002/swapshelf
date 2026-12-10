@@ -6,6 +6,9 @@ const StatusBadge = ({ status, className = '' }) => {
   const colorMap = {
     PENDING: 'bg-orange/20 text-orange/90 border border-orange/30',
     ACCEPTED: 'bg-forest/20 text-forest/90 border border-forest/30',
+    OWNER_CONFIRMED: 'bg-forest/20 text-forest/90 border border-forest/30',
+    UNAVAILABLE: 'bg-charcoal/10 text-charcoal/65 border border-charcoal/20',
+    DECLINED: 'bg-charcoal/10 text-charcoal/65 border border-charcoal/20',
     REJECTED: 'bg-red-50 text-red-700 border border-red-100',
     CLOSED: 'bg-charcoal/10 text-charcoal/65 border border-charcoal/20',
     BLOCKED: 'bg-red-50 text-red-700 border border-red-100',
@@ -22,6 +25,8 @@ const StatusBadge = ({ status, className = '' }) => {
     Active: 'bg-forest/20 text-forest/90 border border-forest/30',
     Blocked: 'bg-charcoal/20 text-charcoal/80 border border-charcoal/30',
     Confirmed: 'bg-forest/20 text-forest/90 border border-forest/30',
+    AWAITING_BUYER_CONFIRMATION: 'bg-orange/20 text-orange/90 border border-orange/30',
+    DISPUTED: 'bg-red-50 text-red-700 border border-red-100',
     Completed: 'bg-forest/20 text-forest/90 border border-forest/30',
     Cancelled: 'bg-charcoal/20 text-charcoal/80 border border-charcoal/30',
     Approved: 'bg-forest/20 text-forest/90 border border-forest/30',
@@ -38,7 +43,13 @@ const StatusBadge = ({ status, className = '' }) => {
     (meta && meta.badge) ||
     colorMap[status] ||
     'bg-charcoal/10 text-charcoal border border-charcoal/20'
-  const label = meta ? meta.label : status
+  const labels = {
+    OWNER_CONFIRMED: 'Owner Confirmed',
+    UNAVAILABLE: 'Unavailable',
+    AWAITING_BUYER_CONFIRMATION: 'Awaiting Buyer Confirmation',
+    DISPUTED: 'Disputed',
+  }
+  const label = meta ? meta.label : labels[status] || status
 
   return (
     <span

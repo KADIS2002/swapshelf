@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../contexts/AuthContext'
 import { BookOpen, Filter, Plus, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { getBooks, searchBooks } from '../api/endpoints'
@@ -33,6 +34,7 @@ const SORTS = [
 ]
 
 const Books = () => {
+  const { userToken } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
 
@@ -66,7 +68,7 @@ const Books = () => {
   useEffect(() => {
     loadBooks()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appliedQuery, category, condition, listingType, sortBy, minPrice, maxPrice])
+  }, [appliedQuery, category, condition, listingType, sortBy, minPrice, maxPrice, userToken])
 
   const loadBooks = async () => {
     setLoading(true)
@@ -77,7 +79,7 @@ const Books = () => {
       const term = appliedQuery.trim()
 
       if (term) {
-        const res = await searchBooks(term)
+        const res = await searchBooks(term, userToken)
         list = toList(res, ['books'])
       } else {
         const res = await getBooks({
@@ -86,6 +88,7 @@ const Books = () => {
           ...(minPrice !== '' ? { minPrice: Number(minPrice) } : {}),
           ...(maxPrice !== '' ? { maxPrice: Number(maxPrice) } : {}),
           ...(sortBy ? { sortBy } : {}),
+          ...(userToken ? { token: userToken } : {}),
           page: 1,
           limit: 100,
         })

@@ -5,6 +5,11 @@ import { getDashboardStats } from '../../api/endpoints'
 import { useToast } from '../../components/common/Toast'
 import {
   Book,
+  BookOpen,
+  BadgeCheck,
+  Clock3,
+  AlertTriangle,
+  ShoppingBag,
   FileText,
   MessageCircle,
   Users,
@@ -41,6 +46,14 @@ const statCards = [
     bg: 'bg-forest/10',
   },
   {
+    label: 'Buyer Confirmations',
+    icon: BadgeCheck,
+    key: 'buyerConfirmations',
+    subKey: 'total',
+    color: 'text-orange',
+    bg: 'bg-orange/15',
+  },
+  {
     label: 'Reports',
     icon: FileText,
     key: 'reports',
@@ -48,9 +61,18 @@ const statCards = [
     color: 'text-charcoal',
     bg: 'bg-charcoal/10',
   },
+  { label: 'Pending Book Approvals', icon: Book, key: 'transactionStats', subKey: 'pendingBookApprovals', color: 'text-orange', bg: 'bg-orange/15' },
+  { label: 'Active Listings', icon: BookOpen, key: 'transactionStats', subKey: 'activeListings', color: 'text-forest', bg: 'bg-forest/10' },
+  { label: 'Reserved Books', icon: Clock3, key: 'transactionStats', subKey: 'reservedBooks', color: 'text-orange', bg: 'bg-orange/15' },
+  { label: 'Completed Sales', icon: ShoppingBag, key: 'transactionStats', subKey: 'completedSales', color: 'text-forest', bg: 'bg-forest/10' },
+  { label: 'Completed Exchanges', icon: BadgeCheck, key: 'transactionStats', subKey: 'completedExchanges', color: 'text-forest', bg: 'bg-forest/10' },
+  { label: 'Awaiting Buyer Confirmation', icon: Clock3, key: 'transactionStats', subKey: 'awaitingBuyerConfirmation', color: 'text-orange', bg: 'bg-orange/15' },
+  { label: 'Overdue Reservations', icon: AlertTriangle, key: 'transactionStats', subKey: 'overdueReservations', color: 'text-red-700', bg: 'bg-red-50' },
+  { label: 'Reported Issues', icon: FileText, key: 'transactionStats', subKey: 'reportedIssues', color: 'text-red-700', bg: 'bg-red-50' },
 ]
 
 const quickActions = [
+  { label: 'Manage Transactions & Listings', to: '/admin/transactions' },
   { label: 'Approve Pending Books', to: '/admin/books' },
   { label: 'Review Reports', to: '/admin/reports' },
   { label: 'View All Users', to: '/admin/users' },
@@ -91,7 +113,7 @@ const AdminDashboard = () => {
           Dashboard
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {Array.from({ length: 6 }).map((_, index) => (
+          {Array.from({ length: statCards.length }).map((_, index) => (
             <Card key={index} className="p-6">
               <SkeletonRect className="h-8 w-32 mb-4" />
               <SkeletonRect className="h-10 w-full" />
@@ -162,10 +184,29 @@ const AdminDashboard = () => {
                   {section.byStatus.Pending || 0}
                 </p>
               )}
+              {card.key === 'buyerConfirmations' && section?.byStatus && (
+                <p className="text-xs text-charcoal/50 font-sans">
+                  Awaiting: {section.byStatus.AWAITING_BUYER_CONFIRMATION || 0} · Confirmed: {section.byStatus.CONFIRMED || 0} · Disputed: {section.byStatus.DISPUTED || 0}
+                </p>
+              )}
             </Card>
           )
         })}
       </div>
+
+      {(data.buyerConfirmations?.recentDisputes || []).length > 0 && <Card className="mb-8 border border-red-200">
+        <div className="p-5 border-b border-red-100">
+          <h3 className="font-serif font-semibold text-lg text-red-800">Buyer reported issues</h3>
+          <p className="text-xs text-charcoal/55 mt-1">Open and in-review disputes. Review notes are available in Transactions.</p>
+        </div>
+        <div className="divide-y divide-charcoal/5">
+          {data.buyerConfirmations.recentDisputes.map((issue) => <div key={issue.DealID} className="p-5">
+            <div className="flex flex-wrap justify-between gap-2"><p className="font-medium text-charcoal">{issue.BookTitle}</p><span className="text-xs text-charcoal/45">{issue.BuyerIssueReportedAt ? new Date(String(issue.BuyerIssueReportedAt).replace(' ', 'T')).toLocaleString() : ''}</span></div>
+            <p className="text-xs text-charcoal/55 mt-1">Deal {issue.DealID} · Buyer: {issue.BuyerName}</p>
+            {issue.BuyerIssueDetails && <p className="text-sm text-charcoal/75 mt-2 whitespace-pre-wrap">{issue.BuyerIssueDetails}</p>}
+          </div>)}
+        </div>
+      </Card>}
 
       <Card>
         <div className="p-6 border-b border-charcoal/5">

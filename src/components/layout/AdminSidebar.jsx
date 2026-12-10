@@ -16,6 +16,7 @@ const navItems = [
   { path: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { path: '/admin/users', label: 'Users', icon: Users },
   { path: '/admin/books', label: 'Books', icon: Book },
+  { path: '/admin/transactions', label: 'Transactions', icon: FileText },
   { path: '/admin/reports', label: 'Reports', icon: FileText },
   { path: '/admin/conversation-reports', label: 'Conversation reports', icon: Flag },
 ]

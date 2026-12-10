@@ -19,7 +19,7 @@
 /* ───────────────────────────── CONFIG ───────────────────────────── */
 
 var CONFIG = {
-  VERSION: '3.2.0',
+  VERSION: '3.3.0',
   TOKEN_TTL_SECONDS: 7 * 24 * 60 * 60,
   HASH_ITERATIONS: 500,
   MAX_LOGIN_ATTEMPTS: 5,
@@ -53,7 +53,7 @@ var SHEET = {
 
 var HEADERS = {
   USERS: ['UserID', 'Name', 'Email', 'Phone', 'District', 'Role', 'Status', 'JoinedDate', 'PasswordHash', 'Salt'],
-  BOOKS: ['BookID', 'SellerID', 'Title', 'Author', 'Category', 'Condition', 'ImageURL', 'ListingType', 'Price', 'Status', 'District', 'AddedDate', 'ReservedExchangeID', 'RejectionReason'],
+  BOOKS: ['BookID', 'SellerID', 'Title', 'Author', 'Category', 'Condition', 'ImageURL', 'ListingType', 'Price', 'Status', 'District', 'AddedDate', 'ReservedExchangeID', 'RejectionReason', 'ReservationDate', 'CompletedDate', 'FollowUpDate'],
   ORDERS: ['OrderID', 'BookID', 'BuyerID', 'SellerID', 'Date', 'Amount', 'PaymentStatus', 'OrderStatus'],
   EXCHANGE: [
     'ExchangeID', 'OfferedBookID', 'OfferedByUserID', 'WantedBookID', 'WantedFromUserID',
@@ -62,7 +62,7 @@ var HEADERS = {
     'RequesterConfirmed', 'OwnerConfirmed', 'RequesterConfirmedAt', 'OwnerConfirmedAt',
     'CompletedAt', 'UpdatedAt', 'DisputeStatus'
   ],
-  CONNECTIONS: ['ConnectionID', 'RequesterID', 'OwnerID', 'BookID', 'OfferedBookID', 'ConnectionType', 'InitialMessage', 'Status', 'CreatedAt', 'UpdatedAt', 'AcceptedAt', 'RejectedAt', 'ClosedAt'],
+  CONNECTIONS: ['ConnectionID', 'RequesterID', 'OwnerID', 'BookID', 'OfferedBookID', 'ConnectionType', 'InitialMessage', 'Status', 'CreatedAt', 'UpdatedAt', 'AcceptedAt', 'RejectedAt', 'ClosedAt', 'DealID', 'DealBookID', 'DealOwnerID', 'InterestedUserID', 'DealInitiatedAt', 'ReservationDate', 'DealStatus', 'OwnerResponse', 'OwnerResponseAt', 'DealFollowUpStatus', 'FollowUpDate', 'DealCompletedAt', 'DealOutcome', 'BuyerConfirmationRequestedAt', 'BuyerConfirmedAt', 'BuyerIssueReportedAt', 'BuyerIssueDetails', 'BuyerConfirmationReminderSentAt', 'AdminReviewStatus', 'AdminReviewNotes', 'AdminReviewedAt', 'AdminReviewedByID'],
   MESSAGES: ['MessageID', 'ConnectionID', 'SenderID', 'ReceiverID', 'Message', 'CreatedAt', 'IsRead'],
   USER_BLOCKS: ['BlockID', 'BlockerID', 'BlockedUserID', 'CreatedAt'],
   CONVERSATION_REPORTS: ['ReportID', 'ConnectionID', 'ReportedByID', 'ReportedUserID', 'Reason', 'Details', 'Status', 'CreatedAt', 'ReviewedAt', 'ReviewedByID', 'Resolution'],
@@ -86,7 +86,7 @@ var HEADERS = {
     'ConditionListed', 'ConditionReceived', 'InspectionResult', 'InspectionNotes',
     'InspectionImageURL', 'InspectedByAdminID', 'InspectedAt'
   ],
-  NOTIFICATIONS: ['NotificationID', 'UserID', 'ConnectionID', 'Title', 'Message', 'Type', 'IsRead', 'CreatedAt'],
+  NOTIFICATIONS: ['NotificationID', 'UserID', 'ConnectionID', 'Title', 'Message', 'Type', 'IsRead', 'CreatedAt', 'ReminderDealID', 'ReminderType', 'DeliveryStatus'],
   LEGACY_NOTIFICATIONS: ['NotificationID', 'UserID', 'ExchangeID', 'ConnectionID', 'Title', 'Message', 'Type', 'IsRead', 'CreatedAt'],
   LEGACY_MESSAGES: ['MessageID', 'ConnectionID', 'SenderID', 'Message', 'CreatedAt'],
   DISPUTES: [
@@ -102,7 +102,7 @@ var HEADERS = {
 var NON_TEXT_COLUMNS = { BOOKS: ['Price'], ORDERS: ['Amount'] };
 
 var ID_PREFIX = {
-  U: 'USERS', B: 'BOOKS', O: 'ORDERS', E: 'EXCHANGE', CN: 'CONNECTIONS', MSG: 'MESSAGES', R: 'REPORTS',
+  U: 'USERS', B: 'BOOKS', O: 'ORDERS', E: 'EXCHANGE', CN: 'CONNECTIONS', DL: 'CONNECTIONS', MSG: 'MESSAGES', R: 'REPORTS',
   N: 'NOTIFICATIONS', NT: 'LEGACY_NOTIFICATIONS', UB: 'USER_BLOCKS', CR: 'CONVERSATION_REPORTS', CA: 'CONNECTION_AUDIT',
   SH: 'SHIPMENTS', AD: 'ADDRESSES', IN: 'INSPECTIONS',
   DP: 'DISPUTES', LG: 'AUDIT'
@@ -179,6 +179,11 @@ var ROUTES = {
   respondToConnectionRequest: { fn: respondToConnectionRequest, auth: 'user', write: true },
   getMyConversations:         { fn: getMyConversations,         auth: 'user' },
   sendMessage:                { fn: sendMessage,                auth: 'user', write: true },
+  initiateBookDeal:           { fn: initiateBookDeal,           auth: 'user', write: true },
+  respondToBookDeal:          { fn: respondToBookDeal,          auth: 'user', write: true },
+  updateReservedDealStatus:   { fn: updateReservedDealStatus,   auth: 'user', write: true },
+  getMyBuyerConfirmations:    { fn: getMyBuyerConfirmations,    auth: 'user' },
+  respondToBuyerConfirmation: { fn: respondToBuyerConfirmation, auth: 'user', write: true },
   getMessages:                { fn: getMessages,                auth: 'user' },
   markMessagesRead:           { fn: markMessagesRead,           auth: 'user', write: true },
   closeConnection:            { fn: closeConnection,            auth: 'user', write: true },
@@ -202,6 +207,9 @@ var ROUTES = {
   getReportedConversations: { fn: getReportedConversations, auth: 'admin' },
   getReportedConversation:  { fn: getReportedConversation,  auth: 'admin' },
   resolveConversationReport: { fn: resolveConversationReport, auth: 'admin', write: true },
+  getAdminTransactions: { fn: getAdminTransactions, auth: 'admin' },
+  adminRestoreListing: { fn: adminRestoreListing, auth: 'admin', write: true },
+  adminReviewTransaction: { fn: adminReviewTransaction, auth: 'admin', write: true },
 
 };
 
@@ -308,7 +316,7 @@ function initializeSheets() {
 // Safe additive migration for the connection/chat feature. Run manually once.
 function migrateConnectionDatabase() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var keys = ['CONNECTIONS', 'MESSAGES', 'NOTIFICATIONS', 'USER_BLOCKS', 'CONVERSATION_REPORTS', 'CONNECTION_AUDIT'];
+  var keys = ['BOOKS', 'CONNECTIONS', 'MESSAGES', 'NOTIFICATIONS', 'USER_BLOCKS', 'CONVERSATION_REPORTS', 'CONNECTION_AUDIT'];
   keys.forEach(function (key) {
     var name = SHEET[key], headers = HEADERS[key], sheet = ss.getSheetByName(name);
     if (!sheet) {
@@ -332,7 +340,12 @@ function migrateConnectionDatabase() {
       }
     });
   });
-  return 'Connection sheets and missing columns added; existing data preserved';
+  var triggerStatus = '';
+  if (typeof ScriptApp !== 'undefined' && typeof installReservationReminderTrigger === 'function') {
+    var trigger = installReservationReminderTrigger();
+    triggerStatus = '; reservation reminder trigger installed (' + trigger.triggerId + ')';
+  }
+  return 'Connection sheets and missing columns added; existing data preserved' + triggerStatus;
 }
 
 // Legacy broad initializer retained for existing deployments; it is not run automatically.
@@ -438,7 +451,13 @@ function generateID(prefix) {
   var max = 0;
   if (last >= 2) {
     var re = new RegExp('^' + prefix + '(\\d+)$');
-    sh.getRange(2, 1, last - 1, 1).getValues().forEach(function (r) {
+    var idColumn = 1;
+    if (prefix === 'DL') {
+      var headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+      idColumn = headers.indexOf('DealID') + 1;
+      if (!idColumn) throw new Error('DealID column is missing from ' + sheetName);
+    }
+    sh.getRange(2, idColumn, last - 1, 1).getValues().forEach(function (r) {
       var m = re.exec(String(r[0]).trim());
       if (m) max = Math.max(max, parseInt(m[1], 10));
     });
@@ -726,8 +745,16 @@ function queryBooks_(p, requireQuery) {
   if (requireQuery && !q) fail_('Search query is required');
 
   var same = function (a, b) { return String(a).toLowerCase() === String(b).toLowerCase(); };
+  // Marketplace queries are public, but when a valid session is supplied,
+  // remove the authenticated user's listings before filtering and paging.
+  // The token is the source of identity; never trust a caller-supplied user ID.
+  var viewer = tryUser_(p);
+  if (p.token && !viewer) validateUser(p);
+  var viewerId = viewer ? String(viewer.UserID === undefined || viewer.UserID === null ? '' : viewer.UserID).trim() : '';
   var books = getSheetData(SHEET.BOOKS).filter(function (b) {
-    return b.Status === BOOK_STATUS.AVAILABLE && !b.ReservedExchangeID;
+    var ownerId = String(b.SellerID || b.OwnerID || '').trim();
+    return b.Status === BOOK_STATUS.AVAILABLE && !b.ReservedExchangeID &&
+      (!viewer || ownerId !== viewerId);
   });
 
   if (q) books = books.filter(function (b) { return [b.Title, b.Author, b.Category].join(' ').toLowerCase().indexOf(q) > -1; });
@@ -839,6 +866,7 @@ function deleteBook(p) {
   var user = validateUser(p);
   var book = getBookOrFail_(p.bookId);
   if (book.SellerID !== user.UserID) fail_('You can only delete your own listings', 403);
+  if (book.Status === BOOK_STATUS.SOLD || book.Status === BOOK_STATUS.EXCHANGED) fail_('Completed listings are kept as transaction history and cannot be deleted');
   removeBookCore_(book, false, user);
   return { message: 'Book deleted', data: { BookID: book.BookID } };
 }
@@ -846,10 +874,27 @@ function deleteBook(p) {
 function getMyBooks(p) {
   var user = validateUser(p);
   var usersMap = toMap_(getSheetData(SHEET.USERS), 'UserID');
+  var connections = getSheetData(SHEET.CONNECTIONS);
   var books = getSheetData(SHEET.BOOKS)
     .filter(function (b) { return b.SellerID === user.UserID; })
     .sort(function (a, b) { return b._row - a._row; })
-    .map(function (b) { return bookView_(b, usersMap); });
+    .map(function (b) {
+      var out = bookView_(b, usersMap);
+      if (b.Status === BOOK_STATUS.RESERVED) {
+        var deal = connections.filter(function (c) {
+          return String(c.DealBookID || c.BookID) === String(b.BookID) && isOwnerConfirmedDeal_(c.DealStatus);
+        }).sort(function (a, z) { return String(z.ReservationDate || '').localeCompare(String(a.ReservationDate || '')); })[0];
+        out.ReservationDate = deal ? (deal.ReservationDate || b.ReservationDate || '') : (b.ReservationDate || '');
+        out.FollowUpDate = deal ? (deal.FollowUpDate || b.FollowUpDate || '') : (b.FollowUpDate || '');
+        if (deal) {
+          out.DealID = deal.DealID || '';
+          out.DealStatus = deal.DealStatus;
+          out.DealFollowUpStatus = deal.DealFollowUpStatus || '';
+          out.DealConnectionID = deal.ConnectionID || '';
+        }
+      }
+      return out;
+    });
   return { message: 'Your books', data: books };
 }
 
@@ -874,7 +919,7 @@ function createOrder(p) {
     PaymentStatus: PAYMENT_STATUS.PENDING, OrderStatus: ORDER_STATUS.PENDING
   };
   appendRecord_(SHEET.ORDERS, order);
-  updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.RESERVED });
+  updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.RESERVED, ReservationDate: nowStamp_(), CompletedDate: '', FollowUpDate: '' });
   return { message: 'Order placed successfully', data: order };
 }
 
@@ -894,8 +939,8 @@ function cancelOrder(p) {
 function releaseBook_(bookId) {
   var book = getSheetData(SHEET.BOOKS).filter(function (b) { return b.BookID === bookId; })[0];
   // Never release a book that belongs to an exchange reservation.
-  if (book && book.Status === BOOK_STATUS.RESERVED && !book.ReservedExchangeID) {
-    updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.AVAILABLE });
+    if (book && book.Status === BOOK_STATUS.RESERVED && !book.ReservedExchangeID) {
+      updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.AVAILABLE, ReservationDate: '', FollowUpDate: '' });
   }
 }
 
@@ -964,6 +1009,33 @@ function getDashboardStats(p) {
   var users = getSheetData(SHEET.USERS), books = getSheetData(SHEET.BOOKS);
   var connections = getSheetData(SHEET.CONNECTIONS), reports = getSheetData(SHEET.REPORTS);
   var historicalOrders = getSheetData(SHEET.ORDERS), historicalExchanges = getSheetData(SHEET.EXCHANGE);
+  var now = Date.now(), reservationsByBook = {};
+  connections.forEach(function (deal) {
+    if (isOwnerConfirmedDeal_(deal.DealStatus) && deal.ReservationDate) reservationsByBook[deal.DealBookID || deal.BookID] = deal.ReservationDate;
+  });
+  var reservedBooks = books.filter(function (book) { return book.Status === BOOK_STATUS.RESERVED; });
+  var overdueReservations = reservedBooks.filter(function (book) {
+    var reservationDate = book.ReservationDate || reservationsByBook[book.BookID];
+    var reservedAt = typeof reservationDateMillis_ === 'function' ? reservationDateMillis_(reservationDate) : new Date(reservationDate).getTime();
+    return isFinite(reservedAt) && now - reservedAt >= 7 * 24 * 3600000;
+  });
+  var buyerConfirmationDeals = connections.filter(function (c) {
+    return ['AWAITING_BUYER_CONFIRMATION', 'CONFIRMED', 'DISPUTED'].indexOf(c.DealStatus) >= 0;
+  });
+  var usersById = toMap_(users, 'UserID'), booksById = toMap_(books, 'BookID');
+  var recentBuyerIssues = buyerConfirmationDeals.filter(function (c) { return c.DealStatus === 'DISPUTED' && c.AdminReviewStatus !== 'RESOLVED'; })
+    .sort(function (a, b) { return String(b.BuyerIssueReportedAt || '').localeCompare(String(a.BuyerIssueReportedAt || '')); })
+    .slice(0, 10).map(function (c) {
+      var buyerId = c.InterestedUserID || c.RequesterID, book = booksById[c.DealBookID || c.BookID];
+      return {
+        DealID: c.DealID, ConnectionID: c.ConnectionID,
+        BookTitle: book ? book.Title : '(book listing)',
+        BuyerName: usersById[buyerId] ? usersById[buyerId].Name : 'Buyer',
+        BuyerIssueDetails: c.BuyerIssueDetails || '',
+        BuyerIssueReportedAt: c.BuyerIssueReportedAt || '',
+        AdminReviewStatus: c.AdminReviewStatus || ''
+      };
+    });
 
   return {
     message: 'Dashboard stats',
@@ -971,10 +1043,115 @@ function getDashboardStats(p) {
       users: { total: users.length, byStatus: countBy_(users, 'Status'), byRole: countBy_(users, 'Role') },
       books: { total: books.length, byStatus: countBy_(books, 'Status') },
       connections: { total: connections.length, byStatus: countBy_(connections, 'Status') },
+      buyerConfirmations: {
+        total: buyerConfirmationDeals.length,
+        byStatus: countBy_(buyerConfirmationDeals, 'DealStatus'),
+        recentDisputes: recentBuyerIssues
+      },
+      transactionStats: {
+        pendingBookApprovals: books.filter(function (book) { return book.Status === BOOK_STATUS.PENDING; }).length,
+        activeListings: books.filter(function (book) { return book.Status === BOOK_STATUS.AVAILABLE; }).length,
+        reservedBooks: reservedBooks.length,
+        completedSales: books.filter(function (book) { return book.Status === BOOK_STATUS.SOLD; }).length,
+        completedExchanges: books.filter(function (book) { return book.Status === BOOK_STATUS.EXCHANGED; }).length,
+        awaitingBuyerConfirmation: connections.filter(function (deal) { return deal.DealStatus === 'AWAITING_BUYER_CONFIRMATION'; }).length,
+        overdueReservations: overdueReservations.length,
+        reportedIssues: connections.filter(function (deal) { return deal.DealStatus === 'DISPUTED'; }).length
+      },
       historicalTransactions: { orders: historicalOrders.length, exchanges: historicalExchanges.length },
       reports: { total: reports.length, byStatus: countBy_(reports, 'Status') }
     }
   };
+}
+
+function getAdminTransactions(p) {
+  checkAdmin(p);
+  var users = toMap_(getSheetData(SHEET.USERS), 'UserID');
+  var books = toMap_(getSheetData(SHEET.BOOKS), 'BookID');
+  var now = Date.now();
+  var transactions = getSheetData(SHEET.CONNECTIONS).filter(function (c) { return !!c.DealID; })
+    .map(function (c) {
+      var bookId = c.DealBookID || c.BookID, book = books[bookId];
+      var ownerId = c.DealOwnerID || c.OwnerID, interestedId = c.InterestedUserID || c.RequesterID;
+      var reservationDate = c.ReservationDate || (book && book.ReservationDate) || '';
+      var reservedAt = typeof reservationDateMillis_ === 'function' ? reservationDateMillis_(reservationDate) : new Date(reservationDate).getTime();
+      var overdue = !!(book && book.Status === BOOK_STATUS.RESERVED && isFinite(reservedAt) && now - reservedAt >= 7 * 24 * 3600000);
+      var type = c.DealOutcome === 'EXCHANGED' || c.ConnectionType === CONNECTION_TYPE.BOOK_EXCHANGE ? 'Exchange' : 'Sale';
+      return {
+        DealID: c.DealID, ConnectionID: c.ConnectionID, BookID: bookId,
+        BookTitle: book ? book.Title : '(deleted book)',
+        OwnerName: users[ownerId] ? users[ownerId].Name : 'Unknown',
+        InterestedUserName: users[interestedId] ? users[interestedId].Name : 'Unknown',
+        TransactionType: type,
+        ReservationDate: reservationDate,
+        CompletionDate: c.DealCompletedAt || '',
+        DealStatus: c.DealStatus || '',
+        BookStatus: book ? book.Status : '',
+        Overdue: overdue,
+        DealOutcome: c.DealOutcome || '',
+        BuyerConfirmationRequestedAt: c.BuyerConfirmationRequestedAt || '',
+        BuyerConfirmedAt: c.BuyerConfirmedAt || '',
+        BuyerIssueReportedAt: c.BuyerIssueReportedAt || '',
+        BuyerIssueDetails: c.BuyerIssueDetails || '',
+        AdminReviewStatus: c.AdminReviewStatus || '',
+        AdminReviewNotes: c.AdminReviewNotes || '',
+        AdminReviewedAt: c.AdminReviewedAt || ''
+      };
+    })
+    .sort(function (a, b) { return String(b.ReservationDate || '').localeCompare(String(a.ReservationDate || '')); });
+  return { message: 'Admin transactions loaded', data: transactions };
+}
+
+function adminRestoreListing(p) {
+  var admin = checkAdmin(p);
+  var book = getBookOrFail_(str_(p.bookId, 'Book ID', { required: true, max: 40 }));
+  if ([BOOK_STATUS.RESERVED, BOOK_STATUS.SOLD, BOOK_STATUS.EXCHANGED].indexOf(book.Status) === -1) {
+    fail_('Only reserved or completed listings can be restored', 409);
+  }
+  if (book.ReservedExchangeID) fail_('This book is managed by an active exchange and cannot be restored here', 409);
+  var related = getSheetData(SHEET.CONNECTIONS).filter(function (c) {
+    return String(c.DealBookID || c.BookID) === String(book.BookID) && !!c.DealID;
+  });
+  if (related.some(function (c) { return c.DealStatus === 'DISPUTED' && c.AdminReviewStatus !== 'RESOLVED'; })) {
+    fail_('Resolve the reported issue before restoring this listing', 409);
+  }
+  var wasReserved = book.Status === BOOK_STATUS.RESERVED;
+  var now = nowStamp_();
+  updateRecord_(SHEET.BOOKS, book._row, {
+    Status: BOOK_STATUS.AVAILABLE,
+    ReservationDate: '',
+    FollowUpDate: ''
+  });
+  related.forEach(function (deal) {
+    if (wasReserved && isOwnerConfirmedDeal_(deal.DealStatus)) {
+      updateRecord_(SHEET.CONNECTIONS, deal._row, { DealStatus: 'ADMIN_RELEASED', DealFollowUpStatus: 'RESOLVED', UpdatedAt: now });
+      auditConnection_(deal, admin.UserID, 'ADMIN_RESTORED_LISTING', deal.DealStatus, 'ADMIN_RELEASED', book.BookID);
+    } else {
+      auditConnection_(deal, admin.UserID, 'ADMIN_RESTORED_LISTING', deal.DealStatus, deal.DealStatus, book.BookID);
+    }
+  });
+  notifyConnection_(book.SellerID, related.length ? related[0].ConnectionID : '', 'Listing restored',
+    'An administrator restored "' + book.Title + '" to Available.', 'INFO');
+  return { message: 'Listing restored to Available', data: { BookID: book.BookID, Status: BOOK_STATUS.AVAILABLE, RestoredAt: now } };
+}
+
+function adminReviewTransaction(p) {
+  var admin = checkAdmin(p);
+  var id = str_(p.connectionId, 'Connection ID', { required: true, max: 40 });
+  var status = oneOf_(p.reviewStatus, 'Review status', ['IN_REVIEW', 'RESOLVED'], { required: true });
+  var notes = str_(p.notes, 'Review notes', { max: 1000 });
+  var connection = connectionById_(id);
+  if (!connection || connection.DealStatus !== 'DISPUTED') fail_('A disputed deal was not found', 404);
+  var now = nowStamp_();
+  updateRecord_(SHEET.CONNECTIONS, connection._row, {
+    AdminReviewStatus: status,
+    AdminReviewNotes: notes,
+    AdminReviewedAt: now,
+    AdminReviewedByID: admin.UserID,
+    UpdatedAt: now
+  });
+  auditConnection_(connection, admin.UserID, 'ADMIN_DISPUTE_' + status, 'DISPUTED', 'DISPUTED', notes);
+  return { message: status === 'RESOLVED' ? 'Dispute review marked resolved' : 'Dispute marked in review', data: { DealID: connection.DealID, AdminReviewStatus: status, AdminReviewedAt: now } };
 }
 
 function filterByStatus_(rows, field, status) {

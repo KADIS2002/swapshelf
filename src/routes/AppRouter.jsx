@@ -20,6 +20,7 @@ import AddBook from '../pages/AddBook'
 import EditBook from '../pages/EditBook'
 import Profile from '../pages/Profile'
 import MyBooks from '../pages/MyBooks'
+import MyDeals from '../pages/MyDeals'
 import Connections from '../pages/Connections'
 import ConnectionChat from '../pages/ConnectionChat'
 import Notifications from '../pages/Notifications'
@@ -30,6 +31,7 @@ import AdminUsers from '../pages/admin/Users'
 import AdminBooks from '../pages/admin/Books'
 import AdminReports from '../pages/admin/Reports'
 import AdminConversationReports from '../pages/admin/ConversationReports'
+import AdminTransactions from '../pages/admin/Transactions'
 
 // Layouts
 import PublicLayout from '../components/layout/PublicLayout'
@@ -74,6 +76,7 @@ const AppRouter = () => {
         <Route element={<ProtectedRoute role="user"><UserLayout /></ProtectedRoute>}>
           <Route path="profile" element={<Profile />} />
           <Route path="my-books" element={<MyBooks />} />
+          <Route path="my-deals" element={<MyDeals />} />
           <Route path="connections" element={<Connections />} />
           <Route path="connections/:id" element={<ConnectionChat />} />
           <Route path="messages" element={<ConnectionChat />} />
@@ -93,6 +96,7 @@ const AppRouter = () => {
             <Route path="books" element={<AdminBooks />} />
             <Route path="reports" element={<AdminReports />} />
             <Route path="conversation-reports" element={<AdminConversationReports />} />
+            <Route path="transactions" element={<AdminTransactions />} />
           </Route>
         </Route>
 

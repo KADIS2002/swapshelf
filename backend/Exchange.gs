@@ -1696,6 +1696,170 @@ function getMyNotifications(p) {
   return { message: 'Notifications loaded', data: { notifications: notifications, unread: unread } };
 }
 
+/* Reservation reminder scheduling. Reminder history is kept in NOTIFICATIONS. */
+var RESERVATION_REMINDER_TRIGGER_HANDLER = 'runReservationReminderSweep';
+var RESERVATION_REMINDER_TRIGGER_PROP = 'RESERVATION_REMINDER_TRIGGER_ID';
+var RESERVATION_REMINDER_LAST_RUN_PROP = 'RESERVATION_REMINDER_LAST_RUN';
+var RESERVATION_REMINDER_PERIODS = [
+  { key: '24H', hours: 24, title: '24 hour reservation reminder', type: 'ACTION' },
+  { key: '3D', hours: 72, title: '3 day reservation reminder', type: 'ACTION' },
+  { key: '5D', hours: 120, title: '5 day reservation reminder', type: 'WARNING' },
+  { key: '7D_URGENT', hours: 168, title: 'Urgent: update this reserved book', type: 'WARNING' }
+];
+
+function reservationDateMillis_(value) {
+  if (!value) return NaN;
+  if (value instanceof Date) return value.getTime();
+  var match = String(value).match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (match) return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4] || 0), Number(match[5] || 0), Number(match[6] || 0)).getTime();
+  var parsed = new Date(value).getTime();
+  return parsed;
+}
+
+function dueReservationReminderTypes_(reservationDate, nowDate) {
+  var started = reservationDateMillis_(reservationDate), now = nowDate instanceof Date ? nowDate.getTime() : new Date(nowDate).getTime();
+  if (!isFinite(started) || !isFinite(now) || now < started) return [];
+  var elapsedHours = (now - started) / 3600000;
+  return RESERVATION_REMINDER_PERIODS.filter(function (period) { return elapsedHours >= period.hours; }).map(function (period) { return period.key; });
+}
+
+function isBuyerConfirmationReminderDue_(requestedAt, nowDate) {
+  var requested = reservationDateMillis_(requestedAt), now = nowDate instanceof Date ? nowDate.getTime() : new Date(nowDate).getTime();
+  return isFinite(requested) && isFinite(now) && now >= requested + 48 * 3600000;
+}
+
+/** Run once manually after deployment; repeated runs leave exactly one hourly trigger. */
+function installReservationReminderTrigger() {
+  var existing = ScriptApp.getProjectTriggers();
+  existing.forEach(function (trigger) {
+    if (trigger.getHandlerFunction() === RESERVATION_REMINDER_TRIGGER_HANDLER) ScriptApp.deleteTrigger(trigger);
+  });
+  var trigger = ScriptApp.newTrigger(RESERVATION_REMINDER_TRIGGER_HANDLER).timeBased().everyHours(1).create();
+  PropertiesService.getScriptProperties().setProperty(RESERVATION_REMINDER_TRIGGER_PROP, trigger.getUniqueId());
+  return { installed: true, handler: RESERVATION_REMINDER_TRIGGER_HANDLER, triggerId: trigger.getUniqueId(), schedule: 'hourly', duplicateCount: 0 };
+}
+
+/** Time-driven entry point. A script lock and persisted history prevent duplicate sends. */
+function runReservationReminderSweep() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return { skipped: true, reason: 'Another reminder sweep is running' };
+  var delivered = 0, urgent = 0, now = new Date();
+  try {
+    var connections = getSheetData(SHEET.CONNECTIONS);
+    var books = toMap_(getSheetData(SHEET.BOOKS), 'BookID');
+    var users = toMap_(getSheetData(SHEET.USERS), 'UserID');
+    var history = getSheetData(SHEET.NOTIFICATIONS);
+    connections.forEach(function (deal) {
+      if (!isOwnerConfirmedDeal_(deal.DealStatus) || !deal.ReservationDate || deal.DealFollowUpStatus === 'RESOLVED') return;
+      var book = books[deal.DealBookID || deal.BookID];
+      if (!book || book.Status !== BOOK_STATUS.RESERVED) return;
+      var ownerId = deal.DealOwnerID || deal.OwnerID;
+      if (!ownerId || !users[ownerId]) return;
+      var alreadySent = {};
+      history.forEach(function (item) {
+        if (String(item.ReminderDealID) === String(deal.DealID) && item.DeliveryStatus === 'DELIVERED') alreadySent[item.ReminderType] = true;
+      });
+      dueReservationReminderTypes_(deal.ReservationDate, now).forEach(function (periodKey) {
+        if (alreadySent[periodKey]) {
+          if (periodKey === '7D_URGENT' && deal.DealFollowUpStatus !== 'URGENT_UPDATE_REQUIRED') {
+            updateRecord_(SHEET.CONNECTIONS, deal._row, { DealFollowUpStatus: 'URGENT_UPDATE_REQUIRED' });
+            urgent++;
+          }
+          return;
+        }
+        var period = RESERVATION_REMINDER_PERIODS.filter(function (candidate) { return candidate.key === periodKey; })[0];
+        if (!period) return;
+        var isUrgent = periodKey === '7D_URGENT';
+        var title = period.title;
+        var message = isUrgent
+          ? 'The reservation for "' + book.Title + '" has been open for 7 days. Please update the deal status in this conversation. The book will remain reserved until you choose an update.'
+          : 'The reservation for "' + book.Title + '" is still open. Please update the deal status in this conversation.';
+        var notification = {
+          NotificationID: generateID('N'), UserID: ownerId, ConnectionID: deal.ConnectionID,
+          Title: title, Message: message, Type: period.type, IsRead: 'No', CreatedAt: nowStamp_(),
+          ReminderDealID: deal.DealID, ReminderType: periodKey, DeliveryStatus: 'DELIVERED'
+        };
+        try {
+          appendRecord_(SHEET.NOTIFICATIONS, notification);
+          history.push(notification);
+          alreadySent[periodKey] = true;
+          delivered++;
+          if (isUrgent) {
+            updateRecord_(SHEET.CONNECTIONS, deal._row, { DealFollowUpStatus: 'URGENT_UPDATE_REQUIRED' });
+            urgent++;
+          }
+        } catch (err) {
+          console.error('Reservation reminder delivery failed for ' + deal.DealID + ' (' + periodKey + '): ' + err);
+          // Failed app notification stays eligible for retry on the next sweep.
+        }
+      });
+    });
+    connections.forEach(function (deal) {
+      if (deal.DealStatus !== 'AWAITING_BUYER_CONFIRMATION' || !deal.BuyerConfirmationRequestedAt) return;
+      var buyerId = String(deal.InterestedUserID || deal.RequesterID || '');
+      if (!buyerId || !users[buyerId]) return;
+      if (!isBuyerConfirmationReminderDue_(deal.BuyerConfirmationRequestedAt, now)) return;
+      var reminderKey = 'BUYER_CONFIRMATION_48H';
+      var reminderExists = history.some(function (item) {
+        return String(item.ReminderDealID) === String(deal.DealID) && item.ReminderType === reminderKey && item.DeliveryStatus === 'DELIVERED';
+      });
+      if (deal.BuyerConfirmationReminderSentAt) return;
+      if (reminderExists) {
+        updateRecord_(SHEET.CONNECTIONS, deal._row, { BuyerConfirmationReminderSentAt: nowStamp_() });
+        return;
+      }
+      var book = books[deal.DealBookID || deal.BookID];
+      var notification = {
+        NotificationID: generateID('N'), UserID: buyerId, ConnectionID: deal.ConnectionID,
+        Title: 'Buyer confirmation reminder',
+        Message: 'Please confirm or report an issue for the completed ' + (deal.DealOutcome === 'EXCHANGED' ? 'exchange' : 'sale') + (book ? ' of "' + book.Title + '"' : '') + '.',
+        Type: 'WARNING', IsRead: 'No', CreatedAt: nowStamp_(), ReminderDealID: deal.DealID,
+        ReminderType: reminderKey, DeliveryStatus: 'DELIVERED'
+      };
+      try {
+        appendRecord_(SHEET.NOTIFICATIONS, notification);
+        history.push(notification);
+        updateRecord_(SHEET.CONNECTIONS, deal._row, { BuyerConfirmationReminderSentAt: nowStamp_() });
+        delivered++;
+      } catch (err) {
+        console.error('Buyer confirmation reminder delivery failed for ' + deal.DealID + ': ' + err);
+      }
+    });
+    PropertiesService.getScriptProperties().setProperty(RESERVATION_REMINDER_LAST_RUN_PROP, nowStamp_());
+    return { delivered: delivered, urgentUpdates: urgent, checkedAt: nowStamp_() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Manual, non-mutating scheduling check for Apps Script's Run menu. */
+function testReservationReminderScheduling() {
+  var started = new Date(2026, 0, 1, 12, 0, 0);
+  var cases = [
+    { hours: 23, expected: [] },
+    { hours: 24, expected: ['24H'] },
+    { hours: 72, expected: ['24H', '3D'] },
+    { hours: 120, expected: ['24H', '3D', '5D'] },
+    { hours: 168, expected: ['24H', '3D', '5D', '7D_URGENT'] }
+  ];
+  var results = cases.map(function (testCase) {
+    var actual = dueReservationReminderTypes_(started, new Date(started.getTime() + testCase.hours * 3600000));
+    return { elapsedHours: testCase.hours, passed: JSON.stringify(actual) === JSON.stringify(testCase.expected), actual: actual, expected: testCase.expected };
+  });
+  var buyerReminderCases = [
+    { hours: 47, expected: false },
+    { hours: 48, expected: true },
+    { hours: 49, expected: true }
+  ].map(function (testCase) {
+    var actual = isBuyerConfirmationReminderDue_(started, new Date(started.getTime() + testCase.hours * 3600000));
+    return { elapsedHours: testCase.hours, passed: actual === testCase.expected, actual: actual, expected: testCase.expected };
+  });
+  var triggers = ScriptApp.getProjectTriggers().filter(function (trigger) { return trigger.getHandlerFunction() === RESERVATION_REMINDER_TRIGGER_HANDLER; });
+  var result = { passed: results.every(function (entry) { return entry.passed; }) && buyerReminderCases.every(function (entry) { return entry.passed; }), cases: results, buyerReminderCases: buyerReminderCases, reminderTriggerCount: triggers.length, triggerInstalled: triggers.length === 1 };
+  Logger.log(JSON.stringify(result));
+  return result;
+}
+
 function markNotificationRead(p) {
   var user = validateUser(p);
   var id = str_(p.notificationId, 'Notification ID', { required: true, max: 30 });

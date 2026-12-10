@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, BookOpen, Search } from 'lucide-react'
 import { toast } from 'sonner'
+import { useAuth } from '../contexts/AuthContext'
 import { getBooks } from '../api/endpoints'
 import BookCard from '../components/common/BookCard'
 import Skeleton from '../components/common/Skeleton'
@@ -22,6 +23,7 @@ const CATEGORIES = [
 ]
 
 const Home = () => {
+  const { userToken } = useAuth()
   const navigate = useNavigate()
   const [books, setBooks] = useState([])
   const [loading, setLoading] = useState(true)
@@ -34,7 +36,7 @@ const Home = () => {
     const load = async () => {
       setLoading(true)
       try {
-        const res = await getBooks({ limit: 100, sortBy: 'newest' })
+        const res = await getBooks({ limit: 100, sortBy: 'newest', ...(userToken ? { token: userToken } : {}) })
         if (active) setBooks(toList(res, ['books']))
       } catch (err) {
         if (active) {
@@ -50,7 +52,7 @@ const Home = () => {
     return () => {
       active = false
     }
-  }, [])
+  }, [userToken])
 
   const visibleBooks = useMemo(() => {
     const list =

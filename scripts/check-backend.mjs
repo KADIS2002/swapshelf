@@ -38,14 +38,23 @@ function findRepoVersion() {
   return match ? match[1] : 'unknown'
 }
 
-// Actions the chat feature depends on. `body` only needs to be enough for the
-// backend to move past its "unknown action" check.
-const CHAT_ACTIONS = [
+// `body` only needs to be enough for the backend to move past its
+// "unknown action" check; the API should then reject the request for auth or
+// validation. Keep this list aligned with the implemented transaction routes.
+const REQUIRED_ACTIONS = [
   { action: 'startBookConversation', body: { bookId: 'CHECK', connectionType: 'BUY' } },
   { action: 'getMyConversations', body: {} },
   { action: 'getMessages', body: { connectionId: 'CHECK' } },
   { action: 'sendMessage', body: { connectionId: 'CHECK', message: 'CHECK' } },
   { action: 'getMyConnections', body: {} },
+  { action: 'initiateBookDeal', body: { connectionId: 'CHECK' } },
+  { action: 'respondToBookDeal', body: { connectionId: 'CHECK', decision: 'ACCEPT' } },
+  { action: 'updateReservedDealStatus', body: { bookId: 'CHECK', decision: 'SOLD' } },
+  { action: 'getMyBuyerConfirmations', body: {} },
+  { action: 'respondToBuyerConfirmation', body: { connectionId: 'CHECK', decision: 'CONFIRM' } },
+  { action: 'getAdminTransactions', body: {} },
+  { action: 'adminRestoreListing', body: { bookId: 'CHECK' } },
+  { action: 'adminReviewTransaction', body: { connectionId: 'CHECK', reviewStatus: 'IN_REVIEW' } },
 ]
 
 async function post(url, payload) {
@@ -112,7 +121,7 @@ async function main() {
   console.log('')
 
   const rows = []
-  for (const entry of CHAT_ACTIONS) {
+  for (const entry of REQUIRED_ACTIONS) {
     let result
     try {
       result = await post(url, { action: entry.action, ...entry.body })
@@ -131,14 +140,14 @@ async function main() {
   const missing = rows.filter((row) => row.state !== 'OK')
   console.log('')
   if (missing.length) {
-    console.log(`RESULT: ${missing.length} of ${rows.length} chat actions are not live.`)
-    console.log('Chat cannot open until the Apps Script backend is redeployed.')
+    console.log(`RESULT: ${missing.length} of ${rows.length} required actions are not live.`)
+    console.log('The affected functionality is unavailable until the Apps Script backend is redeployed.')
     console.log('See backend/MIGRATION.md ("Deploying the backend") for the exact steps.')
     process.exitCode = 1
     return
   }
 
-  console.log(`RESULT: all ${rows.length} chat actions are live. Buy / Exchange can open a chat.`)
+  console.log(`RESULT: all ${rows.length} required chat and transaction actions are live.`)
 }
 
 main().catch((err) => {

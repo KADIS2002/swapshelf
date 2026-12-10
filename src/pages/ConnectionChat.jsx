@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Ban, BookPlus, Flag, MessageCircle, Send, ShieldCheck, X, XCircle } from 'lucide-react'
+import { ArrowLeft, Ban, BookPlus, Flag, LockKeyhole, MessageCircle, Send, ShieldCheck, X, XCircle } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import {
   blockUser,
@@ -8,9 +8,12 @@ import {
   getMessages,
   getMyBooks,
   getMyConversations,
+  initiateBookDeal,
   markMessagesRead,
   reportConversation,
+  respondToBookDeal,
   sendMessage,
+  updateReservedDealStatus,
 } from '../api/endpoints'
 import { requestNotificationRefresh } from '../contexts/NotificationContext'
 import { toList } from '../utils/normalize'
@@ -65,24 +68,6 @@ const readChatContext = (connectionId, locationState) => {
   }
 }
 
-const readStoredDraft = (connectionId) => {
-  if (!connectionId) return ''
-  try {
-    return window.sessionStorage.getItem(`swapshelf:chat-draft:${connectionId}`) || ''
-  } catch {
-    return ''
-  }
-}
-
-const clearStoredDraft = (connectionId) => {
-  if (!connectionId) return
-  try {
-    window.sessionStorage.removeItem(`swapshelf:chat-draft:${connectionId}`)
-  } catch {
-    // Ignore storage failures.
-  }
-}
-
 export default function ConnectionChat() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -108,7 +93,6 @@ export default function ConnectionChat() {
   const bottom = useRef(null)
   const pollBusy = useRef(false)
   const oldestPage = useRef(1)
-  const draftApplied = useRef(null)
 
   const navContext = useMemo(
     () => readChatContext(id, location.state),
@@ -127,6 +111,8 @@ export default function ConnectionChat() {
     return {
       ConnectionID: id,
       Status: 'ACCEPTED',
+      RequesterID: navContext.currentUserId || '',
+      OwnerID: navContext.ownerId || '',
       ConnectionType: intent === 'EXCHANGE' ? 'BOOK_EXCHANGE' : 'SALE_ENQUIRY',
       ConnectionIntent: intent,
       BookID: navContext.bookId || '',
@@ -135,6 +121,7 @@ export default function ConnectionChat() {
       BookAuthor: navContext.bookAuthor || '',
       BookCondition: navContext.bookCondition || '',
       BookListingType: navContext.bookListingType || '',
+      BookStatus: navContext.bookStatus || '',
       OtherParticipantName: navContext.ownerName || 'Book owner',
     }
   }, [id, navContext, user?.UserID])
@@ -148,6 +135,7 @@ export default function ConnectionChat() {
   const listingType = displayed?.BookListingType || ''
   const bookPrice = Number(displayed?.BookPrice) || 0
   const isSaleListing = /sell/i.test(String(listingType))
+  const ownerConfirmedDeal = ['OWNER_CONFIRMED', 'ACCEPTED'].includes(displayed?.DealStatus)
 
   const refreshConversations = useCallback(async () => {
     try {
@@ -185,7 +173,6 @@ export default function ConnectionChat() {
     setMessages([])
     setOlderMessages([])
     oldestPage.current = 1
-    draftApplied.current = null
     setHasOlder(false)
     setText('')
     refreshMessages()
@@ -202,27 +189,6 @@ export default function ConnectionChat() {
     const timer = window.setInterval(poll, 10000)
     return () => { window.clearInterval(timer); pollBusy.current = false }
   }, [id, refreshConversations, refreshMessages])
-
-  // Apply the message that BookDetail prepared for this conversation. The
-  // composer is only pre-filled — the user can edit it or send it as-is.
-  useEffect(() => {
-    if (!id || draftApplied.current === id) return
-    const stored = readStoredDraft(id)
-    const stateDraft =
-      location.state?.connectionId === id || location.state?.conversationId === id
-        ? location.state?.draft
-        : ''
-    const draft = stored || stateDraft
-    if (!draft) return
-    setText((current) => current || draft)
-    draftApplied.current = id
-    clearStoredDraft(id)
-    // Drop the carried router state so returning to this thread later does not
-    // re-insert an already-sent draft.
-    if (!stored && stateDraft) {
-      navigate(location.pathname, { replace: true })
-    }
-  }, [id, location.state, location.pathname, navigate])
 
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [shownMessages.length])
 
@@ -284,6 +250,20 @@ export default function ConnectionChat() {
     const message = `I'd like to offer my book "${book.Title}" by ${book.Author}${details ? ` (${details})` : ''} for the exchange. Would that work for you?`
     setText((current) => (current.trim() ? `${current.trim()}\n\n${message}` : message))
     setOfferOpen(false)
+  }
+
+  const submitDeal = async (decision) => {
+    if (!displayed || actionBusy) return
+    setActionBusy(true)
+    try {
+      if (decision === 'INITIATE') await initiateBookDeal({ token: userToken, connectionId: id })
+      else if (decision === 'YES' || decision === 'NO' || decision === 'ACCEPT' || decision === 'DECLINE') await respondToBookDeal({ token: userToken, connectionId: id, decision })
+      else await updateReservedDealStatus({ token: userToken, connectionId: id, decision })
+      toast.success(decision === 'INITIATE' ? 'Deal request sent to the owner' : decision === 'YES' || decision === 'ACCEPT' ? 'Availability confirmed; the book is reserved' : decision === 'NO' || decision === 'DECLINE' ? 'The listing is marked unavailable' : 'Deal status updated')
+      requestNotificationRefresh()
+      await Promise.all([refreshConversations(), refreshMessages()])
+    } catch (err) { toast.error(err.message || 'Could not update the deal') }
+    finally { setActionBusy(false) }
   }
 
   const moderate = async (action) => {
@@ -358,7 +338,27 @@ export default function ConnectionChat() {
                     <p className="text-[11px] text-charcoal/45 mt-1">{isExchangeChat ? 'You are discussing an exchange. You can optionally share one of your books below.' : 'You are discussing a purchase directly with the owner.'}</p>
                   </div>
                 </div>
+                {displayed.DealStatus && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-charcoal/10 pt-3">
+                  <div><p className="text-sm text-charcoal"><span className="font-medium">Deal:</span> {displayed.DealStatus === 'PENDING' ? 'Awaiting owner availability confirmation' : ownerConfirmedDeal ? 'Owner confirmed · book reserved' : displayed.DealStatus === 'UNAVAILABLE' ? 'Book unavailable' : displayed.DealStatus === 'AWAITING_BUYER_CONFIRMATION' ? 'Awaiting buyer confirmation' : displayed.DealStatus === 'CONFIRMED' ? 'Buyer confirmed completion' : displayed.DealStatus === 'DISPUTED' ? 'Buyer reported an issue' : displayed.DealStatus === 'COMPLETED_SOLD' ? 'Completed · sold' : displayed.DealStatus === 'COMPLETED_EXCHANGED' ? 'Completed · exchanged' : displayed.DealStatus === 'RELEASED' ? 'Reservation released' : 'Unavailable'}</p>{displayed.DealFollowUpStatus === 'URGENT_UPDATE_REQUIRED' && <p className="text-xs font-medium text-red-700 mt-1">Urgent: please update this deal status.</p>}</div>
+                  {ownerConfirmedDeal && displayed.OwnerID === user?.UserID && <div className="flex flex-wrap gap-2"><Button size="sm" disabled={actionBusy} onClick={() => submitDeal('SOLD')}>Mark sold</Button><Button size="sm" variant="outline" disabled={actionBusy} onClick={() => submitDeal('EXCHANGED')}>Mark exchanged</Button><Button size="sm" variant="outline" disabled={actionBusy} onClick={() => submitDeal('RELEASE')}>Release reservation</Button></div>}
+                </div>}
               </div>}
+              {displayed && (displayed.DealID || displayed.RequesterID === user?.UserID) && <div className="rounded-2xl border border-forest/20 bg-white p-4 shadow-sm">
+                <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-forest"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System</div>
+                <p className="mt-2 text-sm text-charcoal">I&apos;m interested in this book! I would like to buy or exchange this book. Please confirm whether it is still available.</p>
+                {displayed.RequesterID === user?.UserID && !displayed.DealID && displayed.Status === 'ACCEPTED' && displayed.BookStatus === 'Available' && <div className="mt-3"><Button size="sm" disabled={actionBusy} onClick={() => submitDeal('INITIATE')}>I&apos;m Interested · Start Deal</Button></div>}
+                {displayed.RequesterID === user?.UserID && !displayed.DealID && displayed.BookStatus && displayed.BookStatus !== 'Available' && <p className="mt-2 text-xs text-charcoal/55">This listing is currently unavailable.</p>}
+              </div>}
+              {displayed?.DealStatus === 'PENDING' && (displayed.OwnerID === user?.UserID
+                ? <div className="rounded-2xl border border-orange/40 bg-orange/10 p-4 shadow-sm">
+                    <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-charcoal"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System · Owner confirmation</div>
+                    <p className="mt-2 text-sm text-charcoal">A user is interested in your book! Is this book still available for sale or exchange?</p>
+                    <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" disabled={actionBusy} onClick={() => submitDeal('YES')}>Yes, Available</Button><Button size="sm" variant="outline" disabled={actionBusy} onClick={() => submitDeal('NO')}>No, Unavailable</Button></div>
+                  </div>
+                : <div className="rounded-2xl border border-orange/30 bg-white p-4 shadow-sm"><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-charcoal/60"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System</div><p className="mt-2 text-sm text-charcoal">Your deal request has been sent. Waiting for the owner to confirm availability.</p></div>)}
+              {displayed?.OwnerResponse === 'YES' && <div className="rounded-2xl border border-forest/20 bg-forest/5 p-4 shadow-sm"><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-forest"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System · Owner confirmed</div><p className="mt-2 text-sm text-charcoal">Good news! The owner has confirmed that this book is available. It has now been reserved for you. You can discuss the payment, delivery or exchange arrangements directly with the owner.</p>{displayed.ReservationDate && <p className="mt-2 text-[10px] text-charcoal/45">Confirmed {formatDate(displayed.OwnerResponseAt || displayed.ReservationDate)}</p>}</div>}
+              {displayed?.OwnerResponse === 'NO' && <div className="rounded-2xl border border-red-200 bg-red-50 p-4 shadow-sm"><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-red-700"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System · Listing unavailable</div><p className="mt-2 text-sm text-charcoal">Sorry! The owner has confirmed that this book is currently unavailable.</p></div>}
+              {displayed?.OwnerResponse === 'UNAVAILABLE' && <div className="rounded-2xl border border-charcoal/15 bg-white p-4 shadow-sm"><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-charcoal/60"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System</div><p className="mt-2 text-sm text-charcoal">This book is no longer available because another deal was confirmed.</p></div>}
               {hasOlder && <div className="text-center"><Button variant="outline" size="sm" loading={loadingOlder} disabled={loadingOlder} onClick={loadOlder}>Load earlier messages</Button></div>}
               {chatLoading ? <div className="space-y-3"><div className="h-14 w-2/3 rounded-2xl bg-sage/60 animate-pulse" /><div className="h-14 w-1/2 ml-auto rounded-2xl bg-sage/60 animate-pulse" /></div>
                 : shownMessages.length ? shownMessages.map((message) => {

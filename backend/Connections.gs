@@ -7,6 +7,11 @@ function connectionById_(id) {
   return getSheetData(SHEET.CONNECTIONS).filter(function (c) { return String(c.ConnectionID) === String(id); })[0];
 }
 
+// ACCEPTED remains supported for deals created before the structured flow.
+function isOwnerConfirmedDeal_(status) {
+  return ['OWNER_CONFIRMED', 'ACCEPTED'].indexOf(String(status || '').toUpperCase()) >= 0;
+}
+
 function connectionParticipants_(connection, user) {
   if (connection.RequesterID !== user.UserID && connection.OwnerID !== user.UserID) {
     fail_('You are not a participant in this connection', 403);
@@ -210,6 +215,7 @@ function startBookConversation(p) {
         BookAuthor: wanted.Author || '',
         BookCondition: wanted.Condition || '',
         BookListingType: wanted.ListingType || '',
+        BookStatus: wanted.Status || '',
         IsNew: false
       }
     };
@@ -252,6 +258,7 @@ function startBookConversation(p) {
       BookAuthor: wanted.Author || '',
       BookCondition: wanted.Condition || '',
       BookListingType: wanted.ListingType || '',
+    BookStatus: wanted.Status || '',
       IsNew: true
     }
   };
@@ -259,6 +266,11 @@ function startBookConversation(p) {
 
 function connectionView_(connection, books, users) {
   var out = stripRow_(connection), book = books[connection.BookID], offered = books[connection.OfferedBookID];
+  // Administrative investigation notes are only returned by admin routes.
+  delete out.AdminReviewStatus;
+  delete out.AdminReviewNotes;
+  delete out.AdminReviewedAt;
+  delete out.AdminReviewedByID;
   var requester = users[connection.RequesterID], owner = users[connection.OwnerID];
   out.BookTitle = book ? book.Title : '(deleted book)';
   out.BookImage = book ? book.ImageURL : '';
@@ -267,6 +279,7 @@ function connectionView_(connection, books, users) {
   out.BookListingType = book ? book.ListingType : '';
   out.BookPrice = book ? book.Price : '';
   out.BookCategory = book ? book.Category : '';
+  out.BookStatus = book ? book.Status : '';
   out.ConnectionIntent = connection.ConnectionType === CONNECTION_TYPE.BOOK_EXCHANGE ? 'EXCHANGE' : 'BUY';
   out.OfferedBookTitle = offered ? offered.Title : '';
   out.OfferedBookImage = offered ? offered.ImageURL : '';
@@ -275,6 +288,8 @@ function connectionView_(connection, books, users) {
   out.RequesterName = requester ? requester.Name : 'Unknown';
   out.OwnerName = owner ? owner.Name : 'Unknown';
   out.Message = connection.InitialMessage || '';
+  out.DealStatus = connection.DealStatus || '';
+  out.DealFollowUpStatus = connection.DealFollowUpStatus || '';
   if (connection.Status === CONNECTION_STATE.ACCEPTED && isUserBlocked_(connection.RequesterID, connection.OwnerID)) {
     out.Status = CONNECTION_STATE.BLOCKED;
   }
@@ -282,6 +297,249 @@ function connectionView_(connection, books, users) {
   out.WantedBookTitle = out.BookTitle;
   out.WantedBookImage = out.BookImage;
   return out;
+}
+
+/** Start a reservation request from the existing book conversation. */
+function initiateBookDeal(p) {
+  var interested = validateUser(p);
+  assertNoIdentityOverride_(p, interested);
+  var pair = requireConnectionParticipant_(p, [CONNECTION_STATE.ACCEPTED]);
+  var connection = pair.connection;
+  if (connection.RequesterID !== interested.UserID || connection.InterestedUserID && connection.InterestedUserID !== interested.UserID) {
+    fail_('Only the interested user can initiate this deal', 403);
+  }
+  if (connection.OwnerID === interested.UserID) fail_('You cannot reserve your own book', 400);
+  var book = getBookOrFail_(connection.BookID);
+  if (book.SellerID !== connection.OwnerID) fail_('The book owner no longer matches this conversation', 409);
+  if (connection.DealID) fail_('A deal has already been recorded for this conversation', 409);
+  if (book.Status !== BOOK_STATUS.AVAILABLE || book.ReservedExchangeID) fail_('This book is not available right now', 409);
+  var alreadyActive = getSheetData(SHEET.CONNECTIONS).some(function (deal) {
+    var dealBookId = String(deal.DealBookID || deal.BookID || '').trim();
+    var buyerId = String(deal.InterestedUserID || deal.RequesterID || '').trim();
+    return dealBookId === String(book.BookID).trim() && buyerId === String(interested.UserID).trim() &&
+      ['PENDING', 'OWNER_CONFIRMED', 'ACCEPTED'].indexOf(String(deal.DealStatus || '').toUpperCase()) >= 0;
+  });
+  if (alreadyActive) fail_('You already have an active deal for this book', 409);
+  var now = nowStamp_(), dealId = generateID('DL');
+  updateRecord_(SHEET.CONNECTIONS, connection._row, {
+    DealID: dealId, DealBookID: book.BookID, DealOwnerID: book.SellerID,
+    InterestedUserID: interested.UserID, DealInitiatedAt: now, ReservationDate: '',
+    DealStatus: 'PENDING', OwnerResponse: '', OwnerResponseAt: '', UpdatedAt: now
+  });
+  auditConnection_(connection, interested.UserID, 'DEAL_INITIATED', connection.DealStatus || '', 'PENDING', dealId);
+  notifyConnection_(book.SellerID, connection.ConnectionID, 'Book deal requested',
+    interested.Name + ' wants to reserve "' + book.Title + '". Open this conversation and confirm whether it is available.', 'ACTION');
+  return { message: 'Deal request sent to the owner', data: { DealID: dealId, DealStatus: 'PENDING', BookID: book.BookID, DealInitiatedAt: now } };
+}
+
+/** Only the current book owner may confirm availability for a pending deal. */
+function respondToBookDeal(p) {
+  var owner = validateUser(p);
+  assertNoIdentityOverride_(p, owner);
+  var id = str_(p.connectionId, 'Connection ID', { required: true, max: 40 });
+  var rawDecision = oneOf_(p.decision, 'Decision', ['YES', 'NO', 'ACCEPT', 'DECLINE'], { required: true });
+  var decision = rawDecision === 'YES' || rawDecision === 'ACCEPT' ? 'ACCEPT' : 'DECLINE';
+  var connection = connectionById_(id);
+  if (!connection) fail_('Conversation not found', 404);
+  if (connection.OwnerID !== owner.UserID || connection.DealOwnerID !== owner.UserID) fail_('Only the book owner can respond to this deal', 403);
+  if (connection.DealStatus !== 'PENDING') fail_('Only pending deals can be answered', 409);
+  var book = getBookOrFail_(connection.DealBookID || connection.BookID);
+  if (book.SellerID !== owner.UserID) fail_('Only the current book owner can respond', 403);
+  if (isUserBlocked_(owner.UserID, connection.InterestedUserID || connection.RequesterID)) fail_('This conversation is blocked', 403);
+  var now = nowStamp_(), status = decision === 'ACCEPT' ? 'OWNER_CONFIRMED' : 'DECLINED';
+  var previousBookStatus = book.Status, previousReservationDate = book.ReservationDate || '';
+  var previousCompletedDate = book.CompletedDate || '', previousFollowUpDate = book.FollowUpDate || '';
+  var connectionChanges = {
+    DealStatus: status, OwnerResponse: decision === 'ACCEPT' ? 'YES' : 'NO',
+    OwnerResponseAt: now, ReservationDate: decision === 'ACCEPT' ? now : '', UpdatedAt: now
+  };
+  if (decision === 'ACCEPT') {
+    // ScriptLock on this write route serializes acceptance across all chats.
+    if (book.Status !== BOOK_STATUS.AVAILABLE || book.ReservedExchangeID) fail_('This book is no longer available', 409);
+    var competing = getSheetData(SHEET.CONNECTIONS).some(function (deal) {
+      return deal.ConnectionID !== connection.ConnectionID && String(deal.DealBookID || deal.BookID) === String(book.BookID) && isOwnerConfirmedDeal_(deal.DealStatus);
+    });
+    if (competing) fail_('This book already has an active reservation', 409);
+  }
+  try {
+    if (decision === 'ACCEPT') {
+      updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.RESERVED, ReservationDate: now, CompletedDate: '', FollowUpDate: '' });
+    } else {
+      // A No response means the listing is unavailable until its owner edits it.
+      updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.UNAVAILABLE, ReservationDate: '', FollowUpDate: '' });
+    }
+    updateRecord_(SHEET.CONNECTIONS, connection._row, connectionChanges);
+  } catch (err) {
+    // Apps Script locks serialize competing actions; restore the listing if a
+    // sheet write fails midway so the book and deal cannot disagree.
+    try { updateRecord_(SHEET.BOOKS, book._row, { Status: previousBookStatus, ReservationDate: previousReservationDate, CompletedDate: previousCompletedDate, FollowUpDate: previousFollowUpDate }); } catch (rollbackError) { console.error('Could not roll back book status: ' + rollbackError); }
+    try { updateRecord_(SHEET.CONNECTIONS, connection._row, { DealStatus: 'PENDING', OwnerResponse: '', OwnerResponseAt: '', ReservationDate: '', UpdatedAt: connection.UpdatedAt }); } catch (rollbackError) { console.error('Could not roll back deal status: ' + rollbackError); }
+    throw err;
+  }
+  auditConnection_(connection, owner.UserID, 'DEAL_' + decision, 'PENDING', status, connection.DealID || '');
+  var interestedId = connection.InterestedUserID || connection.RequesterID;
+  notifyConnection_(interestedId, connection.ConnectionID,
+    decision === 'ACCEPT' ? 'Book reserved for you' : 'Book unavailable',
+    decision === 'ACCEPT'
+      ? owner.Name + ' confirmed that "' + book.Title + '" is available and reserved it for you.'
+      : owner.Name + ' confirmed that "' + book.Title + '" is currently unavailable.',
+    decision === 'ACCEPT' ? 'SUCCESS' : 'INFO');
+  if (decision === 'ACCEPT') {
+    // Other pending requests are no longer actionable once this listing is
+    // reserved. Keep their records and conversations, but close their deal.
+    getSheetData(SHEET.CONNECTIONS).forEach(function (otherDeal) {
+      if (otherDeal.ConnectionID === connection.ConnectionID || otherDeal.DealStatus !== 'PENDING' ||
+          String(otherDeal.DealBookID || otherDeal.BookID).trim() !== String(book.BookID).trim()) return;
+      updateRecord_(SHEET.CONNECTIONS, otherDeal._row, { DealStatus: 'UNAVAILABLE', OwnerResponse: 'UNAVAILABLE', OwnerResponseAt: now, UpdatedAt: now });
+      notifyConnection_(otherDeal.InterestedUserID || otherDeal.RequesterID, otherDeal.ConnectionID,
+        'Book no longer available', 'Another active deal has reserved "' + book.Title + '".', 'INFO');
+    });
+  } else {
+    // A No response applies to the listing. Close other pending requests too.
+    getSheetData(SHEET.CONNECTIONS).forEach(function (otherDeal) {
+      if (otherDeal.ConnectionID === connection.ConnectionID || otherDeal.DealStatus !== 'PENDING' ||
+          String(otherDeal.DealBookID || otherDeal.BookID).trim() !== String(book.BookID).trim()) return;
+      updateRecord_(SHEET.CONNECTIONS, otherDeal._row, { DealStatus: 'UNAVAILABLE', OwnerResponse: 'UNAVAILABLE', OwnerResponseAt: now, UpdatedAt: now });
+      notifyConnection_(otherDeal.InterestedUserID || otherDeal.RequesterID, otherDeal.ConnectionID,
+        'Book unavailable', 'The owner has confirmed that "' + book.Title + '" is currently unavailable.', 'INFO');
+    });
+  }
+  return { message: decision === 'ACCEPT' ? 'Availability confirmed and book reserved' : 'Book marked unavailable', data: { DealID: connection.DealID, DealStatus: status, OwnerResponse: connectionChanges.OwnerResponse, OwnerResponseAt: now, BookID: book.BookID, BookStatus: decision === 'ACCEPT' ? BOOK_STATUS.RESERVED : BOOK_STATUS.UNAVAILABLE, ReservationDate: decision === 'ACCEPT' ? now : '' } };
+}
+
+/** Owner-initiated resolution; reminder sweeps never change the book status. */
+function updateReservedDealStatus(p) {
+  var owner = validateUser(p);
+  var decision = oneOf_(p.decision, 'Deal status', ['SOLD', 'EXCHANGED', 'NEGOTIATING', 'RELEASE'], { required: true });
+  var id = str_(p.connectionId, 'Connection ID', { max: 40 });
+  var connection = id ? connectionById_(id) : null;
+  if (id && !connection) fail_('Conversation not found', 404);
+  var bookId = connection ? (connection.DealBookID || connection.BookID) : str_(p.bookId, 'Book ID', { required: true, max: 40 });
+  var book = getBookOrFail_(bookId);
+  if (!connection) {
+    connection = getSheetData(SHEET.CONNECTIONS).filter(function (candidate) {
+      return String(candidate.DealBookID || candidate.BookID) === String(book.BookID) && isOwnerConfirmedDeal_(candidate.DealStatus);
+    }).sort(function (a, b) { return String(b.ReservationDate || '').localeCompare(String(a.ReservationDate || '')); })[0] || null;
+  }
+  if (book.SellerID !== owner.UserID) fail_('Only the current book owner can update this book', 403);
+  if (connection && (connection.OwnerID !== owner.UserID || (connection.DealOwnerID && connection.DealOwnerID !== owner.UserID))) fail_('Only the book owner can update this deal', 403);
+  if (connection && !isOwnerConfirmedDeal_(connection.DealStatus)) fail_('Only an owner-confirmed reservation can be updated', 409);
+  if (!connection && book.Status !== BOOK_STATUS.RESERVED) fail_('This book is not reserved', 409);
+  if (book.Status !== BOOK_STATUS.RESERVED || book.ReservedExchangeID) fail_('This book is no longer reserved', 409);
+  var nextBookStatus, nextDealStatus;
+  if (decision === 'NEGOTIATING') {
+    var followUpAt = nowStamp_();
+    updateRecord_(SHEET.BOOKS, book._row, { FollowUpDate: followUpAt });
+    if (connection) {
+      updateRecord_(SHEET.CONNECTIONS, connection._row, { DealFollowUpStatus: 'NEGOTIATING', FollowUpDate: followUpAt, UpdatedAt: followUpAt });
+      auditConnection_(connection, owner.UserID, 'DEAL_FOLLOW_UP_UPDATED', connection.DealStatus, connection.DealStatus, followUpAt);
+    }
+    return { message: 'Negotiation follow-up recorded', data: { DealID: connection ? connection.DealID : '', DealStatus: connection ? connection.DealStatus : '', FollowUpDate: followUpAt, BookStatus: BOOK_STATUS.RESERVED } };
+  }
+  if (decision === 'SOLD') {
+    if (!isSellable_(book.ListingType)) fail_('This listing is not available for sale');
+    nextBookStatus = BOOK_STATUS.SOLD; nextDealStatus = connection ? 'AWAITING_BUYER_CONFIRMATION' : 'COMPLETED_SOLD';
+  } else if (decision === 'EXCHANGED') {
+    if (!isExchangeable_(book.ListingType)) fail_('This listing is not available for exchange');
+    nextBookStatus = BOOK_STATUS.EXCHANGED; nextDealStatus = connection ? 'AWAITING_BUYER_CONFIRMATION' : 'COMPLETED_EXCHANGED';
+  } else {
+    nextBookStatus = BOOK_STATUS.AVAILABLE; nextDealStatus = 'RELEASED';
+  }
+  var now = nowStamp_();
+  updateRecord_(SHEET.BOOKS, book._row, {
+    Status: nextBookStatus, ReservationDate: decision === 'RELEASE' ? '' : book.ReservationDate,
+    FollowUpDate: decision === 'RELEASE' ? '' : book.FollowUpDate,
+    CompletedDate: decision === 'RELEASE' ? '' : now
+  });
+  if (connection) {
+    updateRecord_(SHEET.CONNECTIONS, connection._row, {
+      DealStatus: nextDealStatus, DealFollowUpStatus: 'RESOLVED', UpdatedAt: now,
+      FollowUpDate: now, DealCompletedAt: decision === 'RELEASE' ? '' : now,
+      DealOutcome: decision === 'SOLD' || decision === 'EXCHANGED' ? decision : connection.DealOutcome || '',
+      BuyerConfirmationRequestedAt: decision === 'SOLD' || decision === 'EXCHANGED' ? now : '',
+      BuyerConfirmedAt: '', BuyerIssueReportedAt: '', BuyerIssueDetails: '', BuyerConfirmationReminderSentAt: ''
+    });
+    auditConnection_(connection, owner.UserID, 'DEAL_STATUS_UPDATED', connection.DealStatus, nextDealStatus, decision);
+    if (decision === 'SOLD' || decision === 'EXCHANGED') {
+      notifyConnection_(connection.InterestedUserID || connection.RequesterID, connection.ConnectionID, 'Buyer confirmation required',
+        decision === 'SOLD' ? 'The owner marked "' + book.Title + '" as sold. Please confirm whether you received the book.' : 'The owner marked the exchange for "' + book.Title + '" as completed. Please confirm whether the exchange was successful.', 'ACTION');
+    } else {
+      notifyConnection_(connection.InterestedUserID || connection.RequesterID, connection.ConnectionID, 'Deal status updated',
+        owner.Name + ' updated the deal for "' + book.Title + '" to ' + (decision === 'RELEASE' ? 'available again' : decision.toLowerCase()) + '.', 'INFO');
+    }
+  }
+  return { message: 'Deal status updated', data: { DealID: connection ? connection.DealID : '', DealStatus: connection ? nextDealStatus : '', BookStatus: nextBookStatus, CompletedDate: decision === 'RELEASE' ? '' : now } };
+}
+
+function confirmationBuyerId_(connection) {
+  return String(connection.InterestedUserID || connection.RequesterID || '');
+}
+
+/** Buyer-facing records for the logged-in buyer only. */
+function getMyBuyerConfirmations(p) {
+  var buyer = validateUser(p);
+  var books = toMap_(getSheetData(SHEET.BOOKS), 'BookID');
+  var users = toMap_(getSheetData(SHEET.USERS), 'UserID');
+  var confirmations = getSheetData(SHEET.CONNECTIONS).filter(function (c) {
+    return confirmationBuyerId_(c) === String(buyer.UserID) &&
+      ['AWAITING_BUYER_CONFIRMATION', 'CONFIRMED', 'DISPUTED'].indexOf(c.DealStatus) >= 0;
+  }).sort(function (a, b) { return String(b.BuyerConfirmationRequestedAt || '').localeCompare(String(a.BuyerConfirmationRequestedAt || '')); })
+    .map(function (c) {
+      var book = books[c.DealBookID || c.BookID], owner = users[c.DealOwnerID || c.OwnerID];
+      var outcome = c.DealOutcome || '';
+      return {
+        DealID: c.DealID,
+        ConnectionID: c.ConnectionID,
+        BookID: c.DealBookID || c.BookID,
+        BookTitle: book ? book.Title : '(book listing)',
+        BookImage: book ? book.ImageURL : '',
+        OwnerName: owner ? owner.Name : 'Book owner',
+        DealOutcome: outcome,
+        DealStatus: c.DealStatus,
+        DealCompletedAt: c.DealCompletedAt || '',
+        BuyerConfirmationRequestedAt: c.BuyerConfirmationRequestedAt || '',
+        BuyerConfirmedAt: c.BuyerConfirmedAt || '',
+        BuyerIssueReportedAt: c.BuyerIssueReportedAt || '',
+        BuyerIssueDetails: c.BuyerIssueDetails || '',
+        BuyerPrompt: outcome === 'EXCHANGED'
+        ? 'Did you successfully complete this book exchange?'
+        : 'Did you receive this book?'
+      };
+    });
+  return { message: 'Buyer confirmations loaded', data: confirmations };
+}
+
+/** Only the buyer tied to this deal may confirm completion or report a dispute. */
+function respondToBuyerConfirmation(p) {
+  var buyer = validateUser(p);
+  var id = str_(p.connectionId, 'Connection ID', { required: true, max: 40 });
+  var decision = oneOf_(p.decision, 'Decision', ['CONFIRM', 'DISPUTE'], { required: true });
+  var connection = connectionById_(id);
+  if (!connection) fail_('Deal not found', 404);
+  if (confirmationBuyerId_(connection) !== String(buyer.UserID)) fail_('Only the buyer associated with this deal can respond', 403);
+  if (connection.DealStatus !== 'AWAITING_BUYER_CONFIRMATION') fail_('This deal is not awaiting buyer confirmation', 409);
+  var details = str_(p.issueDetails, 'Issue details', { max: 1000 });
+  var now = nowStamp_();
+  var next = decision === 'CONFIRM' ? 'CONFIRMED' : 'DISPUTED';
+  updateRecord_(SHEET.CONNECTIONS, connection._row, {
+    DealStatus: next,
+    BuyerConfirmedAt: decision === 'CONFIRM' ? now : '',
+    BuyerIssueReportedAt: decision === 'DISPUTE' ? now : '',
+    BuyerIssueDetails: decision === 'DISPUTE' ? details : '',
+    UpdatedAt: now
+  });
+  auditConnection_(connection, buyer.UserID, decision === 'CONFIRM' ? 'BUYER_CONFIRMED_DEAL' : 'BUYER_REPORTED_ISSUE', 'AWAITING_BUYER_CONFIRMATION', next, details);
+  var book = getBookOrFail_(connection.DealBookID || connection.BookID);
+  if (decision === 'DISPUTE') {
+    notifyConnection_(connection.DealOwnerID || connection.OwnerID, id, 'Buyer reported a deal issue',
+      buyer.Name + ' reported an issue with "' + book.Title + '".' + (details ? ' Details: ' + details : ''), 'WARNING');
+    notifyActiveAdmins_(id, 'Buyer reported a deal issue',
+      buyer.Name + ' reported an issue with deal ' + connection.DealID + ' for "' + book.Title + '".' + (details ? ' Details: ' + details : ''));
+  } else {
+    notifyConnection_(connection.DealOwnerID || connection.OwnerID, id, 'Buyer confirmed completion',
+      buyer.Name + ' confirmed the ' + String(connection.DealOutcome || 'book').toLowerCase() + ' deal for "' + book.Title + '".', 'SUCCESS');
+  }
+  return { message: decision === 'CONFIRM' ? 'Deal completion confirmed' : 'Issue reported to SwapShelf admins', data: { DealID: connection.DealID, DealStatus: next, BuyerConfirmedAt: decision === 'CONFIRM' ? now : '', BuyerIssueReportedAt: decision === 'DISPUTE' ? now : '' } };
 }
 
 function getMyConnections(p) {
