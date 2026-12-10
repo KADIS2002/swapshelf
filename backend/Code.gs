@@ -10,15 +10,16 @@
  *  arrange all actual transactions independently.
  *
  *  Files in this backend:
- *    Code.gs      - core config, routing, auth, users, books, orders, reports
- *    Exchange.gs  - central exchange workflow, courier, inspections, disputes
+ *    Code.gs        - core config, routing, auth, users, books, orders, reports
+ *    Connections.gs - book conversations, private chat, blocks, moderation
+ *    Exchange.gs    - central exchange workflow, courier, inspections, disputes
  * ============================================================================
  */
 
 /* ───────────────────────────── CONFIG ───────────────────────────── */
 
 var CONFIG = {
-  VERSION: '3.0.0',
+  VERSION: '3.2.0',
   TOKEN_TTL_SECONDS: 7 * 24 * 60 * 60,
   HASH_ITERATIONS: 500,
   MAX_LOGIN_ATTEMPTS: 5,
@@ -62,10 +63,11 @@ var HEADERS = {
     'CompletedAt', 'UpdatedAt', 'DisputeStatus'
   ],
   CONNECTIONS: ['ConnectionID', 'RequesterID', 'OwnerID', 'BookID', 'OfferedBookID', 'ConnectionType', 'InitialMessage', 'Status', 'CreatedAt', 'UpdatedAt', 'AcceptedAt', 'RejectedAt', 'ClosedAt'],
-  MESSAGES: ['MessageID', 'ConnectionID', 'SenderID', 'ReceiverID', 'MessageText', 'CreatedAt', 'IsRead'],
+  MESSAGES: ['MessageID', 'ConnectionID', 'SenderID', 'ReceiverID', 'Message', 'CreatedAt', 'IsRead'],
   USER_BLOCKS: ['BlockID', 'BlockerID', 'BlockedUserID', 'CreatedAt'],
   CONVERSATION_REPORTS: ['ReportID', 'ConnectionID', 'ReportedByID', 'ReportedUserID', 'Reason', 'Details', 'Status', 'CreatedAt', 'ReviewedAt', 'ReviewedByID', 'Resolution'],
   CONNECTION_AUDIT: ['AuditID', 'ConnectionID', 'ActorID', 'Action', 'PreviousStatus', 'NewStatus', 'Details', 'CreatedAt'],
+  REPORTS: ['ReportID', 'ReportedByUserID', 'BookID', 'Reason', 'Date', 'Status'],
   SHIPMENTS: [
     'ShipmentID', 'ExchangeID', 'ShipmentLeg', 'SenderUserID', 'ReceiverUserID',
     'CourierCompany', 'BookingReference', 'TrackingNumber', 'TrackingURL',
@@ -109,7 +111,7 @@ var ID_PREFIX = {
 var ROLE = { USER: 'User', ADMIN: 'Admin' };
 var USER_STATUS = ['Active', 'Blocked'];
 var BOOK_STATUS = {
-  PENDING: 'Pending', AVAILABLE: 'Available', RESERVED: 'Reserved',
+  PENDING: 'Pending', AVAILABLE: 'Available', UNAVAILABLE: 'Unavailable', RESERVED: 'Reserved',
   EXCHANGE_RESERVED: 'Exchange Reserved', SOLD: 'Sold', EXCHANGED: 'Exchanged',
   REJECTED: 'Rejected'
 };
@@ -172,6 +174,7 @@ var ROUTES = {
 
   // Connection requests and private chat
   createConnectionRequest:    { fn: createConnectionRequest,    auth: 'user', write: true },
+  startBookConversation:      { fn: startBookConversation,      auth: 'user', write: true },
   getMyConnections:           { fn: getMyConnections,           auth: 'user' },
   respondToConnectionRequest: { fn: respondToConnectionRequest, auth: 'user', write: true },
   getMyConversations:         { fn: getMyConversations,         auth: 'user' },
@@ -815,13 +818,19 @@ function updateBook(p) {
   var book = getBookOrFail_(p.bookId);
   if (book.SellerID !== user.UserID) fail_('You can only edit your own listings', 403);
   if (book.ReservedExchangeID) fail_('This book is reserved for an exchange and cannot be edited right now');
-  if ([BOOK_STATUS.PENDING, BOOK_STATUS.AVAILABLE, BOOK_STATUS.REJECTED].indexOf(book.Status) === -1) {
+  if ([BOOK_STATUS.PENDING, BOOK_STATUS.AVAILABLE, BOOK_STATUS.UNAVAILABLE, BOOK_STATUS.REJECTED].indexOf(book.Status) === -1) {
     fail_('A ' + String(book.Status).toLowerCase() + ' book cannot be edited');
   }
   var changes = validateBookInput_(p, book);
   if (has_(p, 'imageURL')) changes.ImageURL = processImage_(p.imageURL, book.BookID);
+  if (has_(p, 'status')) {
+    if ([BOOK_STATUS.AVAILABLE, BOOK_STATUS.UNAVAILABLE].indexOf(book.Status) === -1) {
+      fail_('Availability can only be changed for approved listings');
+    }
+    changes.Status = oneOf_(p.status, 'Availability', [BOOK_STATUS.AVAILABLE, BOOK_STATUS.UNAVAILABLE], { required: true });
+  }
   if (Object.keys(changes).length === 0) fail_('Nothing to update');
-  if (book.Status === BOOK_STATUS.REJECTED) changes.Status = BOOK_STATUS.PENDING;
+  if (book.Status === BOOK_STATUS.REJECTED && !changes.Status) changes.Status = BOOK_STATUS.PENDING;
   updateRecord_(SHEET.BOOKS, book._row, changes);
   return { message: 'Book updated', data: stripRow_(Object.assign({}, book, changes)) };
 }

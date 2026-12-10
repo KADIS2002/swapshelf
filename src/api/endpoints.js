@@ -5,11 +5,13 @@ import { apiClient } from './client'
 // body as { success:false, error, code }. Turn those into rejected promises so
 // callers can show real errors instead of treating them as success.
 const call = async (action, params = {}) => {
+  const isConversationAction =
+    action === 'createConnectionRequest' || action === 'startBookConversation'
   // Stringify explicitly so axios keeps the text/plain content type (see
   // client.js for why we avoid application/json here).
   console.debug('[API] Calling Apps Script action', {
     action,
-    ...(action === 'createConnectionRequest'
+    ...(isConversationAction
       ? {
           connectionType: params.connectionType,
           offeredBookId: params.offeredBookId,
@@ -70,10 +72,12 @@ const call = async (action, params = {}) => {
     action,
     success: true,
     message: body.message,
-    ...(action === 'createConnectionRequest'
+    ...(isConversationAction
       ? {
           connectionId: body.data?.ConnectionID,
           status: body.data?.Status,
+          connectionType: body.data?.ConnectionType,
+          isNew: body.data?.IsNew,
         }
       : {}),
   })
@@ -124,6 +128,7 @@ export const getMyBooks = (token) =>
   call('getMyBooks', { token })
 
 export const createConnectionRequest = (payload) => call('createConnectionRequest', payload)
+export const startBookConversation = (payload) => call('startBookConversation', payload)
 export const getMyConnections = (token) => call('getMyConnections', { token })
 export const respondToConnectionRequest = (payload) => call('respondToConnectionRequest', payload)
 export const getMyConversations = (token) => call('getMyConversations', { token })

@@ -21,6 +21,18 @@ function isUserBlocked_(userA, userB) {
   });
 }
 
+/**
+ * The authenticated token is the only source of identity. If a client also
+ * sends a user ID field, it must match the token or the call is rejected.
+ */
+function assertNoIdentityOverride_(p, user) {
+  var claimed = [p && p.userId, p && p.requesterId, p && p.senderId, p && p.currentUserId]
+    .filter(function (v) { return v !== undefined && v !== null && String(v).trim() !== ''; })[0];
+  if (claimed !== undefined && String(claimed).trim() !== String(user.UserID)) {
+    fail_('You can only act as the authenticated user', 403);
+  }
+}
+
 function auditConnection_(connection, actorId, action, previousStatus, newStatus, details) {
   appendRecord_(SHEET.CONNECTION_AUDIT, {
     AuditID: generateID('CA'), ConnectionID: connection.ConnectionID, ActorID: actorId,
@@ -104,6 +116,147 @@ function createConnectionRequest(p) {
   return { message: 'Connection request sent', data: connection };
 }
 
+/**
+ * Open (or create) the private conversation for a book and a connection intent.
+ *
+ * SwapShelf no longer gates chat behind owner approval: clicking BUY THIS BOOK
+ * or REQUEST EXCHANGE opens the conversation immediately. A conversation is
+ * reused when one already exists between the same two users for the same book,
+ * with the conversation intent updated to the button that was clicked.
+ */
+function startBookConversation(p) {
+  var requester = validateUser(p);
+  assertNoIdentityOverride_(p, requester);
+  var rawType = str_(p.connectionType || p.intent, 'Connection type', { required: true, max: 40 }).toUpperCase();
+  var type = rawType === 'BUY' ? CONNECTION_TYPE.SALE_ENQUIRY :
+    rawType === 'EXCHANGE' ? CONNECTION_TYPE.BOOK_EXCHANGE : rawType;
+  if ([CONNECTION_TYPE.SALE_ENQUIRY, CONNECTION_TYPE.BOOK_EXCHANGE].indexOf(type) === -1) {
+    fail_('Connection type must be BUY or EXCHANGE');
+  }
+  var bookId = str_(p.bookId, 'Book ID', { required: true, max: 40 });
+  var wanted = getBookOrFail_(bookId);
+
+  // The book row is authoritative for ownership; a supplied owner ID may only
+  // confirm it, never replace it.
+  var claimedOwner = str_(p.ownerId || p.sellerId, 'Book owner', { max: 40 });
+  if (claimedOwner && claimedOwner !== String(wanted.SellerID)) {
+    fail_('The book owner does not match this listing', 403);
+  }
+
+  if (wanted.SellerID === requester.UserID) fail_('This is your own listing', 400);
+  if (wanted.Status !== BOOK_STATUS.AVAILABLE || wanted.ReservedExchangeID) {
+    fail_('This book is not available right now', 409);
+  }
+  if (type === CONNECTION_TYPE.SALE_ENQUIRY && !isSellable_(wanted.ListingType)) {
+    fail_('This book is not listed for sale');
+  }
+  if (type === CONNECTION_TYPE.BOOK_EXCHANGE && !isExchangeable_(wanted.ListingType)) {
+    fail_('This book is not listed for exchange');
+  }
+  if (isUserBlocked_(requester.UserID, wanted.SellerID)) {
+    fail_('A participant has blocked this connection', 403);
+  }
+
+  var existing = getSheetData(SHEET.CONNECTIONS).filter(function (c) {
+    return c.RequesterID === requester.UserID &&
+      String(c.OwnerID) === String(wanted.SellerID) &&
+      String(c.BookID) === String(wanted.BookID);
+  }).sort(function (a, b) { return b._row - a._row; })[0];
+
+  var now = nowStamp_();
+
+  if (existing) {
+    if (existing.Status === CONNECTION_STATE.BLOCKED) {
+      fail_('This conversation is blocked', 403);
+    }
+    var changes = {}, shouldNotify = false;
+    if (existing.Status !== CONNECTION_STATE.ACCEPTED) {
+      changes.Status = CONNECTION_STATE.ACCEPTED;
+      changes.AcceptedAt = existing.AcceptedAt || now;
+      changes.ClosedAt = '';
+      changes.UpdatedAt = now;
+      shouldNotify = true;
+    }
+    if (String(existing.ConnectionType) !== type) {
+      changes.ConnectionType = type;
+      changes.UpdatedAt = now;
+      shouldNotify = true;
+    }
+    if (Object.keys(changes).length) {
+      updateRecord_(SHEET.CONNECTIONS, existing._row, changes);
+      auditConnection_(existing, requester.UserID,
+        existing.Status !== CONNECTION_STATE.ACCEPTED ? 'CONVERSATION_REOPENED' : 'CONVERSATION_INTENT_UPDATED',
+        existing.Status, CONNECTION_STATE.ACCEPTED, type + ' intent');
+      if (shouldNotify) {
+        notifyConnection_(wanted.SellerID, existing.ConnectionID,
+          type === CONNECTION_TYPE.SALE_ENQUIRY ? 'New buying enquiry' : 'New exchange enquiry',
+          requester.Name + ' opened a chat about "' + wanted.Title + '".', 'ACTION');
+      }
+    }
+    return {
+      message: 'Conversation ready',
+      data: {
+        ConversationID: existing.ConnectionID,
+        ConnectionID: existing.ConnectionID,
+        Status: CONNECTION_STATE.ACCEPTED,
+        ConnectionType: type,
+        ConnectionIntent: type === CONNECTION_TYPE.BOOK_EXCHANGE ? 'EXCHANGE' : 'BUY',
+        RequesterID: requester.UserID,
+        CurrentUserID: requester.UserID,
+        BookID: wanted.BookID,
+        OwnerID: wanted.SellerID,
+        BookTitle: wanted.Title,
+        BookImage: wanted.ImageURL || '',
+        BookAuthor: wanted.Author || '',
+        BookCondition: wanted.Condition || '',
+        BookListingType: wanted.ListingType || '',
+        IsNew: false
+      }
+    };
+  }
+
+  var connection = {
+    ConnectionID: generateID('CN'),
+    RequesterID: requester.UserID,
+    OwnerID: wanted.SellerID,
+    BookID: wanted.BookID,
+    OfferedBookID: '',
+    ConnectionType: type,
+    InitialMessage: '',
+    Status: CONNECTION_STATE.ACCEPTED,
+    CreatedAt: now,
+    UpdatedAt: now,
+    AcceptedAt: now,
+    RejectedAt: '',
+    ClosedAt: ''
+  };
+  appendRecord_(SHEET.CONNECTIONS, connection);
+  auditConnection_(connection, requester.UserID, 'CONVERSATION_STARTED', '', CONNECTION_STATE.ACCEPTED, type);
+  notifyConnection_(wanted.SellerID, connection.ConnectionID,
+    type === CONNECTION_TYPE.SALE_ENQUIRY ? 'New buying enquiry' : 'New exchange enquiry',
+    requester.Name + ' opened a chat about "' + wanted.Title + '".', 'ACTION');
+  return {
+    message: 'Conversation started',
+    data: {
+      ConversationID: connection.ConnectionID,
+      ConnectionID: connection.ConnectionID,
+      Status: connection.Status,
+      ConnectionType: type,
+      ConnectionIntent: type === CONNECTION_TYPE.BOOK_EXCHANGE ? 'EXCHANGE' : 'BUY',
+      RequesterID: requester.UserID,
+      CurrentUserID: requester.UserID,
+      BookID: wanted.BookID,
+      OwnerID: wanted.SellerID,
+      BookTitle: wanted.Title,
+      BookImage: wanted.ImageURL || '',
+      BookAuthor: wanted.Author || '',
+      BookCondition: wanted.Condition || '',
+      BookListingType: wanted.ListingType || '',
+      IsNew: true
+    }
+  };
+}
+
 function connectionView_(connection, books, users) {
   var out = stripRow_(connection), book = books[connection.BookID], offered = books[connection.OfferedBookID];
   var requester = users[connection.RequesterID], owner = users[connection.OwnerID];
@@ -111,6 +264,10 @@ function connectionView_(connection, books, users) {
   out.BookImage = book ? book.ImageURL : '';
   out.BookAuthor = book ? book.Author : '';
   out.BookCondition = book ? book.Condition : '';
+  out.BookListingType = book ? book.ListingType : '';
+  out.BookPrice = book ? book.Price : '';
+  out.BookCategory = book ? book.Category : '';
+  out.ConnectionIntent = connection.ConnectionType === CONNECTION_TYPE.BOOK_EXCHANGE ? 'EXCHANGE' : 'BUY';
   out.OfferedBookTitle = offered ? offered.Title : '';
   out.OfferedBookImage = offered ? offered.ImageURL : '';
   out.OfferedBookAuthor = offered ? offered.Author : '';
@@ -181,23 +338,39 @@ function getMessages(p) {
   var start = Math.max(0, end - pageSize);
   var users = toMap_(getSheetData(SHEET.USERS), 'UserID');
   var messages = all.slice(start, end).map(function (m) {
-    var out = stripRow_(m); out.SenderName = users[m.SenderID] ? users[m.SenderID].Name : 'Unknown';
-    out.IsRead = isYes_(m.IsRead); return out;
+    var out = stripRow_(m);
+    out.ConversationID = m.ConnectionID;
+    out.SenderName = users[m.SenderID] ? users[m.SenderID].Name : 'Unknown';
+    // The sheet column is `Message`; `MessageText` is kept for older sheets
+    // and older frontend builds, so both keys always come back populated.
+    out.Message = m.Message || m.MessageText || '';
+    out.MessageText = out.Message;
+    out.IsRead = isYes_(m.IsRead);
+    return out;
   });
   return { message: 'Messages loaded', data: { messages: messages, page: page, pageSize: pageSize, total: total, totalPages: Math.max(1, Math.ceil(total / pageSize)) } };
 }
 
 function sendMessage(p) {
   var pair = requireConnectionParticipant_(p, [CONNECTION_STATE.ACCEPTED]);
-  var text = str_(p.messageText, 'Message', { required: true, max: 3000 });
+  assertNoIdentityOverride_(p, pair.user);
+  if (String(pair.otherId) === String(pair.user.UserID)) fail_('You cannot message yourself');
+  // `messageText` is the existing frontend field; `message` is accepted too.
+  var text = str_(p.messageText !== undefined && p.messageText !== null ? p.messageText : p.message,
+    'Message', { required: true, max: 3000 });
   var row = { MessageID: generateID('MSG'), ConnectionID: pair.connection.ConnectionID,
-    SenderID: pair.user.UserID, ReceiverID: pair.otherId, MessageText: text,
+    SenderID: pair.user.UserID, ReceiverID: pair.otherId, Message: text, MessageText: text,
     CreatedAt: nowStamp_(), IsRead: 'No' };
   appendRecord_(SHEET.MESSAGES, row);
   auditConnection_(pair.connection, pair.user.UserID, 'MESSAGE_SENT', pair.connection.Status, pair.connection.Status, row.MessageID);
   notifyConnection_(pair.otherId, pair.connection.ConnectionID, 'New chat message',
     pair.user.Name + ' sent you a message.', 'INFO');
-  return { message: 'Message sent', data: row };
+  return { message: 'Message sent', data: {
+    MessageID: row.MessageID, ConversationID: row.ConnectionID, ConnectionID: row.ConnectionID,
+    SenderID: row.SenderID, ReceiverID: row.ReceiverID,
+    Message: row.MessageText, MessageText: row.MessageText,
+    CreatedAt: row.CreatedAt, IsRead: false
+  } };
 }
 
 function markMessagesRead(p) {
@@ -224,9 +397,13 @@ function getMyConversations(p) {
     var last = thread.length ? thread[thread.length - 1] : null;
     var unread = thread.filter(function (m) { return m.ReceiverID === user.UserID && !isYes_(m.IsRead); }).length;
     var out = connectionView_(c, books, users);
+    out.ConversationID = c.ConnectionID;
+    out.OtherParticipantID = otherId;
     out.OtherParticipantName = users[otherId] ? users[otherId].Name : 'Unknown';
-    out.LastMessage = last ? last.MessageText : (c.InitialMessage || 'Connection accepted');
+    out.OtherParticipantDistrict = users[otherId] ? users[otherId].District : '';
+    out.LastMessage = last ? (last.MessageText || last.Message || '') : (c.InitialMessage || 'Conversation started');
     out.LastMessageTimestamp = last ? last.CreatedAt : c.CreatedAt;
+    out.LastMessageTime = out.LastMessageTimestamp;
     out.UnreadCount = unread;
     out.Status = c.Status;
     return out;
@@ -307,7 +484,7 @@ function getReportedConversation(p) {
   var users = toMap_(getSheetData(SHEET.USERS), 'UserID');
   var messages = getSheetData(SHEET.MESSAGES).filter(function (m) { return m.ConnectionID === connection.ConnectionID; })
     .sort(messageOrder_).map(function (m) {
-      return { MessageID: m.MessageID, SenderID: m.SenderID, SenderName: users[m.SenderID] ? users[m.SenderID].Name : 'Unknown', MessageText: m.MessageText, CreatedAt: m.CreatedAt };
+      return { MessageID: m.MessageID, SenderID: m.SenderID, SenderName: users[m.SenderID] ? users[m.SenderID].Name : 'Unknown', Message: m.Message || m.MessageText || '', MessageText: m.Message || m.MessageText || '', CreatedAt: m.CreatedAt };
     });
   var books = toMap_(getSheetData(SHEET.BOOKS), 'BookID'), users = toMap_(getSheetData(SHEET.USERS), 'UserID');
   return { message: 'Reported conversation loaded for moderation', data: {

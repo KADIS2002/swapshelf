@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+/**
+ * Backend deployment checker.
+ *
+ * The Buy / Exchange buttons on the book page can only open a chat when the
+ * deployed Google Apps Script Web App actually contains the connection
+ * actions. A stale deployment answers `Unknown action: ...` for every one of
+ * them, which looks exactly like a frontend bug.
+ *
+ * Run this after deploying the backend:
+ *
+ *   npm run check:backend
+ *
+ * Exit code 0 means the live deployment understands the conversation actions.
+ */
+
+import fs from 'node:fs'
+import path from 'node:path'
+
+const root = process.cwd()
+
+function readFile(relativePath) {
+  return fs.readFileSync(path.join(root, relativePath), 'utf8')
+}
+
+function findApiUrl() {
+  const source = readFile('src/api/client.js')
+  const match = source.match(/https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec/)
+  if (!match) {
+    throw new Error('Could not find the Apps Script /exec URL in src/api/client.js')
+  }
+  return match[0]
+}
+
+function findRepoVersion() {
+  const source = readFile('backend/Code.gs')
+  const match = source.match(/VERSION:\s*'([^']+)'/)
+  return match ? match[1] : 'unknown'
+}
+
+// Actions the chat feature depends on. `body` only needs to be enough for the
+// backend to move past its "unknown action" check.
+const CHAT_ACTIONS = [
+  { action: 'startBookConversation', body: { bookId: 'CHECK', connectionType: 'BUY' } },
+  { action: 'getMyConversations', body: {} },
+  { action: 'getMessages', body: { connectionId: 'CHECK' } },
+  { action: 'sendMessage', body: { connectionId: 'CHECK', message: 'CHECK' } },
+  { action: 'getMyConnections', body: {} },
+]
+
+async function post(url, payload) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload),
+    redirect: 'follow',
+  })
+  const text = await response.text()
+  if (!response.ok) {
+    return { httpError: `HTTP ${response.status}` }
+  }
+  try {
+    return JSON.parse(text)
+  } catch {
+    // A login/consent HTML page instead of JSON usually means the Web App was
+    // deployed with restricted access.
+    return { httpError: 'Response was not JSON (check the Web App "Who has access" setting)' }
+  }
+}
+
+function classify(result) {
+  if (result.httpError) return { state: 'FAIL', detail: result.httpError }
+  if (result.success) return { state: 'OK', detail: `success (${result.message || 'action handled'})` }
+  const error = String(result.error || 'Unknown failure')
+  if (/unknown action/i.test(error)) {
+    return { state: 'MISSING', detail: `${error} - deployed code is out of date` }
+  }
+  // Any other error means the action exists and ran: it rejected the dummy
+  // payload for a real reason (auth, validation, not found).
+  return { state: 'OK', detail: `action handled -> ${error}` }
+}
+
+async function main() {
+  const url = findApiUrl()
+  const repoVersion = findRepoVersion()
+
+  console.log('SwapShelf backend deployment check')
+  console.log(`  endpoint     ${url}`)
+  console.log(`  repo version ${repoVersion}`)
+  console.log('')
+
+  let deployedVersion = 'unavailable'
+  try {
+    const response = await fetch(url, { redirect: 'follow' })
+    const text = await response.text()
+    try {
+      const health = JSON.parse(text)
+      deployedVersion = health?.data?.version || 'not reported'
+    } catch {
+      deployedVersion = 'not JSON (Web App access may be restricted)'
+    }
+  } catch (err) {
+    deployedVersion = `unreachable: ${err.message}`
+  }
+  console.log(`  deployed version ${deployedVersion}`)
+
+  if (deployedVersion !== repoVersion) {
+    console.log(
+      `  WARNING: live version differs from the repo (${repoVersion}). The backend has not been redeployed.`,
+    )
+  }
+  console.log('')
+
+  const rows = []
+  for (const entry of CHAT_ACTIONS) {
+    let result
+    try {
+      result = await post(url, { action: entry.action, ...entry.body })
+    } catch (err) {
+      result = { httpError: err.message }
+    }
+    rows.push({ action: entry.action, ...classify(result) })
+  }
+
+  const width = Math.max(...rows.map((row) => row.action.length))
+  for (const row of rows) {
+    const label = row.action.padEnd(width)
+    console.log(`  ${row.state.padEnd(8)} ${label}  ${row.detail}`)
+  }
+
+  const missing = rows.filter((row) => row.state !== 'OK')
+  console.log('')
+  if (missing.length) {
+    console.log(`RESULT: ${missing.length} of ${rows.length} chat actions are not live.`)
+    console.log('Chat cannot open until the Apps Script backend is redeployed.')
+    console.log('See backend/MIGRATION.md ("Deploying the backend") for the exact steps.')
+    process.exitCode = 1
+    return
+  }
+
+  console.log(`RESULT: all ${rows.length} chat actions are live. Buy / Exchange can open a chat.`)
+}
+
+main().catch((err) => {
+  console.error(`Check failed: ${err.message}`)
+  process.exitCode = 1
+})

@@ -18,7 +18,7 @@ import { toList } from '../../utils/normalize'
 
 const Toast = useToast
 
-const STATUSES = ['All', 'Pending', 'Available', 'Rejected', 'Sold', 'Exchanged']
+const STATUSES = ['All', 'Pending', 'Available', 'Unavailable', 'Rejected', 'Sold', 'Exchanged']
 
 const AdminBooks = () => {
   const { adminToken } = useAuth()

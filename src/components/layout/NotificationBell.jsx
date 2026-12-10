@@ -12,6 +12,7 @@ const typeDot = {
 
 const notificationTarget = (notification) => {
   if (!notification.ConnectionID) return '/notifications'
+  if (notification.Title === 'New buying enquiry' || notification.Title === 'New exchange enquiry') return `/messages/${notification.ConnectionID}`
   if (notification.Title === 'New sale enquiry' || notification.Title === 'New exchange request') return '/connections?tab=received'
   if (notification.Title === 'Connection rejected') return '/connections?tab=rejected'
   if (notification.Title === 'Conversation closed' || notification.Title === 'Conversation blocked') return '/connections?tab=closed'

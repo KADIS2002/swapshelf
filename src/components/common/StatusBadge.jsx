@@ -11,6 +11,7 @@ const StatusBadge = ({ status, className = '' }) => {
     BLOCKED: 'bg-red-50 text-red-700 border border-red-100',
     Pending: 'bg-orange/20 text-orange/90 border border-orange/30',
     Available: 'bg-forest/20 text-forest/90 border border-forest/30',
+    Unavailable: 'bg-charcoal/10 text-charcoal/65 border border-charcoal/20',
     Sold: 'bg-charcoal/20 text-charcoal/80 border border-charcoal/30',
     Exchanged: 'bg-forest/20 text-forest/90 border border-forest/30',
     'Exchange Reserved': 'bg-orange/20 text-orange/90 border border-orange/30',

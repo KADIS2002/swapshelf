@@ -1,0 +1,1105 @@
+/**
+ * ============================================================================
+ *  SWAPSHELF BACKEND  (Buy / Sell / Exchange)  -  Code.gs
+ *  Google Sheets = only database. One Web App URL, action-based routing.
+ *
+ *  Request  : POST JSON  { action: "loginUser", token: "...", ...params }
+ *  Response : { success: true, message, data }  |  { success: false, error, code }
+ *
+ *  SwapShelf creates sale/exchange connections and private chat. Users
+ *  arrange all actual transactions independently.
+ *
+ *  Files in this backend:
+ *    Code.gs        - core config, routing, auth, users, books, orders, reports
+ *    Connections.gs - book conversations, private chat, blocks, moderation
+ *    Exchange.gs    - central exchange workflow, courier, inspections, disputes
+ * ============================================================================
+ */
+
+/* ───────────────────────────── CONFIG ───────────────────────────── */
+
+var CONFIG = {
+  VERSION: '3.2.0',
+  TOKEN_TTL_SECONDS: 7 * 24 * 60 * 60,
+  HASH_ITERATIONS: 500,
+  MAX_LOGIN_ATTEMPTS: 5,
+  LOCKOUT_SECONDS: 15 * 60,
+  IMAGE_FOLDER_NAME: 'BookPlatform Images',
+  MAX_IMAGE_BYTES: 2 * 1024 * 1024,
+  DEFAULT_PAGE_SIZE: 50,
+  MAX_PAGE_SIZE: 100
+};
+
+var SHEET = {
+  USERS: 'USERS',
+  BOOKS: 'BOOKS',
+  ORDERS: 'ORDERS',
+  EXCHANGE: 'EXCHANGE',
+  CONNECTIONS: 'CONNECTIONS',
+  MESSAGES: 'MESSAGES',
+  USER_BLOCKS: 'USER_BLOCKS',
+  CONVERSATION_REPORTS: 'CONVERSATION_REPORTS',
+  CONNECTION_AUDIT: 'CONNECTION_AUDIT',
+  REPORTS: 'REPORTS',
+  SHIPMENTS: 'EXCHANGE_SHIPMENTS',
+  ADDRESSES: 'EXCHANGE_PRIVATE_ADDRESSES',
+  INSPECTIONS: 'EXCHANGE_INSPECTIONS',
+  NOTIFICATIONS: 'NOTIFICATIONS',
+  LEGACY_MESSAGES: 'CONNECTION_MESSAGES',
+  LEGACY_NOTIFICATIONS: 'EXCHANGE_NOTIFICATIONS',
+  DISPUTES: 'EXCHANGE_DISPUTES',
+  AUDIT: 'EXCHANGE_AUDIT_LOG'
+};
+
+var HEADERS = {
+  USERS: ['UserID', 'Name', 'Email', 'Phone', 'District', 'Role', 'Status', 'JoinedDate', 'PasswordHash', 'Salt'],
+  BOOKS: ['BookID', 'SellerID', 'Title', 'Author', 'Category', 'Condition', 'ImageURL', 'ListingType', 'Price', 'Status', 'District', 'AddedDate', 'ReservedExchangeID', 'RejectionReason'],
+  ORDERS: ['OrderID', 'BookID', 'BuyerID', 'SellerID', 'Date', 'Amount', 'PaymentStatus', 'OrderStatus'],
+  EXCHANGE: [
+    'ExchangeID', 'OfferedBookID', 'OfferedByUserID', 'WantedBookID', 'WantedFromUserID',
+    'Date', 'Message', 'Status', 'OwnerResponse', 'OwnerReason', 'OwnerResponseAt',
+    'AdminResponse', 'AdminResponseAt', 'AdminReason', 'ExchangeStatus',
+    'RequesterConfirmed', 'OwnerConfirmed', 'RequesterConfirmedAt', 'OwnerConfirmedAt',
+    'CompletedAt', 'UpdatedAt', 'DisputeStatus'
+  ],
+  CONNECTIONS: ['ConnectionID', 'RequesterID', 'OwnerID', 'BookID', 'OfferedBookID', 'ConnectionType', 'InitialMessage', 'Status', 'CreatedAt', 'UpdatedAt', 'AcceptedAt', 'RejectedAt', 'ClosedAt'],
+  MESSAGES: ['MessageID', 'ConnectionID', 'SenderID', 'ReceiverID', 'Message', 'CreatedAt', 'IsRead'],
+  USER_BLOCKS: ['BlockID', 'BlockerID', 'BlockedUserID', 'CreatedAt'],
+  CONVERSATION_REPORTS: ['ReportID', 'ConnectionID', 'ReportedByID', 'ReportedUserID', 'Reason', 'Details', 'Status', 'CreatedAt', 'ReviewedAt', 'ReviewedByID', 'Resolution'],
+  CONNECTION_AUDIT: ['AuditID', 'ConnectionID', 'ActorID', 'Action', 'PreviousStatus', 'NewStatus', 'Details', 'CreatedAt'],
+  REPORTS: ['ReportID', 'ReportedByUserID', 'BookID', 'Reason', 'Date', 'Status'],
+  SHIPMENTS: [
+    'ShipmentID', 'ExchangeID', 'ShipmentLeg', 'SenderUserID', 'ReceiverUserID',
+    'CourierCompany', 'BookingReference', 'TrackingNumber', 'TrackingURL',
+    'ShipmentStatus', 'BookedAt', 'PickupDate', 'DispatchDate', 'ExpectedDeliveryDate',
+    'DeliveredAt', 'ReceivedAtCentre', 'ProofURL', 'AdminNotes', 'CreatedAt', 'UpdatedAt'
+  ],
+  ADDRESSES: [
+    'AddressID', 'ExchangeID', 'UserID', 'FullName', 'Phone',
+    'PickupAddressLine1', 'PickupAddressLine2', 'PickupCity', 'PickupDistrict',
+    'PickupState', 'PickupPincode', 'DeliveryAddressLine1', 'DeliveryAddressLine2',
+    'DeliveryCity', 'DeliveryDistrict', 'DeliveryState', 'DeliveryPincode',
+    'CreatedAt', 'UpdatedAt'
+  ],
+  INSPECTIONS: [
+    'InspectionID', 'ExchangeID', 'BookID', 'ExpectedOwnerID', 'ReceivedAtCentre',
+    'ConditionListed', 'ConditionReceived', 'InspectionResult', 'InspectionNotes',
+    'InspectionImageURL', 'InspectedByAdminID', 'InspectedAt'
+  ],
+  NOTIFICATIONS: ['NotificationID', 'UserID', 'ConnectionID', 'Title', 'Message', 'Type', 'IsRead', 'CreatedAt'],
+  LEGACY_NOTIFICATIONS: ['NotificationID', 'UserID', 'ExchangeID', 'ConnectionID', 'Title', 'Message', 'Type', 'IsRead', 'CreatedAt'],
+  LEGACY_MESSAGES: ['MessageID', 'ConnectionID', 'SenderID', 'Message', 'CreatedAt'],
+  DISPUTES: [
+    'DisputeID', 'ExchangeID', 'ReportedByUserID', 'Reason', 'Description',
+    'Status', 'AdminNotes', 'CreatedAt', 'UpdatedAt', 'ResolvedAt'
+  ],
+  AUDIT: [
+    'LogID', 'ExchangeID', 'ActorID', 'ActorRole', 'Action', 'PreviousStatus',
+    'NewStatus', 'Details', 'Timestamp'
+  ]
+};
+
+var NON_TEXT_COLUMNS = { BOOKS: ['Price'], ORDERS: ['Amount'] };
+
+var ID_PREFIX = {
+  U: 'USERS', B: 'BOOKS', O: 'ORDERS', E: 'EXCHANGE', CN: 'CONNECTIONS', MSG: 'MESSAGES', R: 'REPORTS',
+  N: 'NOTIFICATIONS', NT: 'LEGACY_NOTIFICATIONS', UB: 'USER_BLOCKS', CR: 'CONVERSATION_REPORTS', CA: 'CONNECTION_AUDIT',
+  SH: 'SHIPMENTS', AD: 'ADDRESSES', IN: 'INSPECTIONS',
+  DP: 'DISPUTES', LG: 'AUDIT'
+};
+
+var ROLE = { USER: 'User', ADMIN: 'Admin' };
+var USER_STATUS = ['Active', 'Blocked'];
+var BOOK_STATUS = {
+  PENDING: 'Pending', AVAILABLE: 'Available', UNAVAILABLE: 'Unavailable', RESERVED: 'Reserved',
+  EXCHANGE_RESERVED: 'Exchange Reserved', SOLD: 'Sold', EXCHANGED: 'Exchanged',
+  REJECTED: 'Rejected'
+};
+var LISTING_TYPES = ['Sell', 'Exchange', 'Sell & Exchange'];
+var CONDITIONS = ['New', 'Like New', 'Good', 'Fair', 'Poor'];
+var ORDER_STATUS = { PENDING: 'Pending', CONFIRMED: 'Confirmed', COMPLETED: 'Completed', CANCELLED: 'Cancelled' };
+var ORDER_TRANSITIONS = { Pending: ['Confirmed', 'Cancelled'], Confirmed: ['Completed', 'Cancelled'], Completed: [], Cancelled: [] };
+var PAYMENT_STATUS = { PENDING: 'Pending', PAID: 'Paid', CANCELLED: 'Cancelled' };
+var REPORT_STATUS = ['Pending', 'Reviewed', 'Resolved', 'Dismissed'];
+
+// Canonical exchange lifecycle. Kept here so every file can reference it.
+var EXCHANGE_STATUS = {
+  PENDING_OWNER_APPROVAL: 'PENDING_OWNER_APPROVAL',
+  REJECTED_BY_OWNER: 'REJECTED_BY_OWNER',
+  PENDING_ADMIN_APPROVAL: 'PENDING_ADMIN_APPROVAL',
+  REJECTED_BY_ADMIN: 'REJECTED_BY_ADMIN',
+  APPROVED_AWAITING_INBOUND_PICKUP: 'APPROVED_AWAITING_INBOUND_PICKUP',
+  INBOUND_PARTIALLY_COLLECTED: 'INBOUND_PARTIALLY_COLLECTED',
+  INBOUND_IN_TRANSIT: 'INBOUND_IN_TRANSIT',
+  INBOUND_PARTIALLY_RECEIVED: 'INBOUND_PARTIALLY_RECEIVED',
+  BOTH_RECEIVED_AT_CENTRE: 'BOTH_RECEIVED_AT_CENTRE',
+  UNDER_INSPECTION: 'UNDER_INSPECTION',
+  INSPECTION_HOLD: 'INSPECTION_HOLD',
+  INSPECTION_REJECTED: 'INSPECTION_REJECTED',
+  READY_FOR_OUTBOUND_DISPATCH: 'READY_FOR_OUTBOUND_DISPATCH',
+  OUTBOUND_PARTIALLY_DISPATCHED: 'OUTBOUND_PARTIALLY_DISPATCHED',
+  OUTBOUND_BOTH_DISPATCHED: 'OUTBOUND_BOTH_DISPATCHED',
+  PARTIALLY_DELIVERED: 'PARTIALLY_DELIVERED',
+  AWAITING_USER_CONFIRMATION: 'AWAITING_USER_CONFIRMATION',
+  DISPUTED: 'DISPUTED',
+  UNDER_INVESTIGATION: 'UNDER_INVESTIGATION',
+  RETURN_IN_PROGRESS: 'RETURN_IN_PROGRESS',
+  RESOLVED: 'RESOLVED',
+  CANCELLED: 'CANCELLED',
+  COMPLETED: 'COMPLETED'
+};
+
+var SHIPMENT_LEGS = ['INBOUND_A', 'INBOUND_B', 'OUTBOUND_A', 'OUTBOUND_B'];
+var SHIPMENT_STATUS_LIST = ['Booked', 'PickedUp', 'InTransit', 'Delivered', 'Failed', 'Returned', 'Cancelled'];
+var INSPECTION_RESULTS = ['RECEIVED', 'INSPECTION_PENDING', 'INSPECTION_PASSED', 'INSPECTION_FAILED', 'HOLD'];
+var DISPUTE_RESOLUTIONS = ['UNDER_INVESTIGATION', 'RESOLVED', 'CANCELLED', 'RETURN_IN_PROGRESS', 'REFUND_OR_RETURN_REQUIRED'];
+
+/* ───────────────────── ROUTING (doGet / doPost) ───────────────────── */
+
+var ROUTES = {
+  // user / public
+  registerUser:        { fn: registerUser,        auth: 'public', write: true },
+  loginUser:           { fn: loginUser,           auth: 'public' },
+  getUserProfile:      { fn: getUserProfile,      auth: 'user' },
+  updateUserProfile:   { fn: updateUserProfile,   auth: 'user', write: true },
+  getBooks:            { fn: getBooks,            auth: 'public', get: true },
+  getBookById:         { fn: getBookById,         auth: 'public', get: true },
+  searchBooks:         { fn: searchBooks,         auth: 'public', get: true },
+  filterBooks:         { fn: filterBooks,         auth: 'public', get: true },
+  addBook:             { fn: addBook,             auth: 'user', write: true },
+  updateBook:          { fn: updateBook,          auth: 'user', write: true },
+  deleteBook:          { fn: deleteBook,          auth: 'user', write: true },
+  getMyBooks:          { fn: getMyBooks,          auth: 'user' },
+  submitReport:        { fn: submitReport,        auth: 'user', write: true },
+
+  // Connection requests and private chat
+  createConnectionRequest:    { fn: createConnectionRequest,    auth: 'user', write: true },
+  startBookConversation:      { fn: startBookConversation,      auth: 'user', write: true },
+  getMyConnections:           { fn: getMyConnections,           auth: 'user' },
+  respondToConnectionRequest: { fn: respondToConnectionRequest, auth: 'user', write: true },
+  getMyConversations:         { fn: getMyConversations,         auth: 'user' },
+  sendMessage:                { fn: sendMessage,                auth: 'user', write: true },
+  getMessages:                { fn: getMessages,                auth: 'user' },
+  markMessagesRead:           { fn: markMessagesRead,           auth: 'user', write: true },
+  closeConnection:            { fn: closeConnection,            auth: 'user', write: true },
+  blockUser:                  { fn: blockUser,                  auth: 'user', write: true },
+  reportConversation:         { fn: reportConversation,         auth: 'user', write: true },
+  getMyNotifications:       { fn: getMyNotifications,       auth: 'user' },
+  markNotificationRead:     { fn: markNotificationRead,     auth: 'user', write: true },
+  markAllNotificationsRead: { fn: markAllNotificationsRead, auth: 'user', write: true },
+
+  // admin
+  adminLogin:             { fn: adminLogin,             auth: 'public' },
+  getDashboardStats:      { fn: getDashboardStats,      auth: 'admin' },
+  getAllUsers:            { fn: getAllUsers,            auth: 'admin' },
+  updateUserStatus:       { fn: updateUserStatus,       auth: 'admin', write: true },
+  getAllBooks:            { fn: getAllBooks,            auth: 'admin' },
+  approveBook:            { fn: approveBook,            auth: 'admin', write: true },
+  rejectBook:             { fn: rejectBook,             auth: 'admin', write: true },
+  adminDeleteBook:        { fn: adminDeleteBook,        auth: 'admin', write: true },
+  getAllReports:          { fn: getAllReports,          auth: 'admin' },
+  updateReportStatus:     { fn: updateReportStatus,     auth: 'admin', write: true },
+  getReportedConversations: { fn: getReportedConversations, auth: 'admin' },
+  getReportedConversation:  { fn: getReportedConversation,  auth: 'admin' },
+  resolveConversationReport: { fn: resolveConversationReport, auth: 'admin', write: true },
+
+};
+
+function doGet(e) {
+  var params = (e && e.parameter) ? e.parameter : {};
+  if (!params.action) {
+    return sendResponse({ success: true, message: 'Book platform API is running', data: { version: CONFIG.VERSION } });
+  }
+  return route_(params, 'GET');
+}
+
+function doPost(e) {
+  var body;
+  try {
+    body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+  } catch (err) {
+    return sendResponse({ success: false, error: 'Request body must be valid JSON', code: 400 });
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return sendResponse({ success: false, error: 'Request body must be a JSON object', code: 400 });
+  }
+  return route_(body, 'POST');
+}
+
+function route_(params, method) {
+  var lock = null;
+  try {
+    var action = String(params.action || '');
+    if (!Object.prototype.hasOwnProperty.call(ROUTES, action)) fail_('Unknown action: ' + action, 404);
+    var route = ROUTES[action];
+    if (method === 'GET' && !route.get) fail_('This action must be called with POST', 405);
+
+    if (route.write) {
+      lock = LockService.getScriptLock();
+      if (!lock.tryLock(30000)) fail_('Server is busy, please try again', 503);
+    }
+    var result = route.fn(params) || {};
+    console.log('[API] action=' + action + ' success=true message=' + String(result.message || 'OK'));
+    return sendResponse({ success: true, message: result.message || 'OK', data: result.data === undefined ? null : result.data });
+  } catch (err) {
+    if (err && err.isApiError) {
+      console.error('[API] action=' + String(params.action || '') + ' success=false code=' + String(err.code) + ' message=' + String(err.message));
+      return sendResponse({ success: false, error: err.message, code: err.code });
+    }
+    console.error('Unhandled error [' + params.action + ']: ' + (err && err.stack ? err.stack : err));
+    return sendResponse({ success: false, error: 'Internal server error', code: 500 });
+  } finally {
+    if (lock) { try { lock.releaseLock(); } catch (e) { } }
+  }
+}
+
+function sendResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ───────────────────────── SHEET SETUP ───────────────────────── */
+
+function initializeSheets() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  Object.keys(SHEET).forEach(function (key) {
+    var name = SHEET[key];
+    var requiredHeaders = HEADERS[key];
+    var sh = ss.getSheetByName(name);
+    if (!sh) sh = ss.insertSheet(name);
+
+    // Read the existing header row. Keep all existing columns and data intact.
+    var lastCol = sh.getLastColumn();
+    var existing = (sh.getLastRow() >= 1 && lastCol >= 1)
+      ? sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); })
+      : [];
+
+    if (existing.filter(String).length === 0) {
+      sh.getRange(1, 1, 1, requiredHeaders.length).setValues([requiredHeaders]);
+      existing = requiredHeaders.slice();
+    } else {
+      // Add any missing required columns at the end. This migrates older sheets
+      // without deleting data or changing existing historical rows.
+      requiredHeaders.forEach(function (header) {
+        if (existing.indexOf(header) === -1) {
+          lastCol++;
+          sh.getRange(1, lastCol).setValue(header);
+          existing.push(header);
+        }
+      });
+    }
+
+    var finalCols = sh.getLastColumn();
+    var finalHeaders = sh.getRange(1, 1, 1, finalCols).getValues()[0].map(function (h) { return String(h).trim(); });
+    sh.getRange(1, 1, 1, finalCols)
+      .setBackground('#1F4E79').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
+    sh.setFrozenRows(1);
+
+    var numeric = NON_TEXT_COLUMNS[key] || [];
+    var rows = Math.max(sh.getMaxRows() - 1, 1);
+    finalHeaders.forEach(function (header, i) {
+      if (numeric.indexOf(header) === -1) sh.getRange(2, i + 1, rows, 1).setNumberFormat('@');
+    });
+  });
+
+  return 'Sheets initialized and missing columns added';
+}
+
+// Safe additive migration for the connection/chat feature. Run manually once.
+function migrateConnectionDatabase() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var keys = ['CONNECTIONS', 'MESSAGES', 'NOTIFICATIONS', 'USER_BLOCKS', 'CONVERSATION_REPORTS', 'CONNECTION_AUDIT'];
+  keys.forEach(function (key) {
+    var name = SHEET[key], headers = HEADERS[key], sheet = ss.getSheetByName(name);
+    if (!sheet) {
+      sheet = ss.insertSheet(name);
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+      return;
+    }
+    var lastCol = sheet.getLastColumn();
+    var existing = lastCol > 0
+      ? sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); })
+      : [];
+    if (existing.filter(String).length === 0) {
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+      return;
+    }
+    headers.forEach(function (header) {
+      if (existing.indexOf(header) === -1) {
+        lastCol++;
+        sheet.getRange(1, lastCol).setValue(header);
+        existing.push(header);
+      }
+    });
+  });
+  return 'Connection sheets and missing columns added; existing data preserved';
+}
+
+// Legacy broad initializer retained for existing deployments; it is not run automatically.
+function migrateDatabase() {
+  var result = initializeSheets();
+  Logger.log(result);
+  return result;
+}
+
+/**
+ * Run ONCE from the editor to create (or promote) an admin account.
+ * Fill in the values, run it, then CLEAR the password from the code.
+ */
+function createAdminUser() {
+  var ADMIN = { name: 'Site Admin', email: '', password: '', phone: '9876543210', district: 'Kozhikode' };
+
+  if (!ADMIN.email || !isEmail_(ADMIN.email)) throw new Error('Set a valid admin email in createAdminUser() first');
+  if (ADMIN.password.length < 8) throw new Error('Set an admin password of at least 8 characters first');
+
+  initializeSheets();
+  var salt = Utilities.getUuid();
+  var hash = hashPassword_(ADMIN.password, salt);
+  var existing = getSheetData(SHEET.USERS).filter(function (u) { return String(u.Email).toLowerCase() === ADMIN.email.toLowerCase(); })[0];
+
+  if (existing) {
+    updateRecord_(SHEET.USERS, existing._row, { Role: ROLE.ADMIN, Status: 'Active', PasswordHash: hash, Salt: salt });
+  } else {
+    appendRecord_(SHEET.USERS, {
+      UserID: generateID('U'), Name: ADMIN.name, Email: ADMIN.email.toLowerCase(), Phone: ADMIN.phone,
+      District: ADMIN.district, Role: ROLE.ADMIN, Status: 'Active', JoinedDate: today_(),
+      PasswordHash: hash, Salt: salt
+    });
+  }
+  Logger.log('Admin ready: ' + ADMIN.email + '  -> now clear the password from createAdminUser()!');
+}
+
+/* ───────────────────── GENERIC SHEET UTILITIES ───────────────────── */
+
+function getSheet_(name) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(name);
+  if (!sh) { initializeSheets(); sh = ss.getSheetByName(name); }
+  if (!sh) fail_('Sheet not found: ' + name, 500);
+  return sh;
+}
+
+function getSheetData(sheetName) {
+  var sh = getSheet_(sheetName);
+  var lastRow = sh.getLastRow();
+  var lastCol = sh.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) return [];
+  var values = sh.getRange(1, 1, lastRow, lastCol).getValues();
+  var headers = values[0].map(function (h) { return String(h).trim(); });
+  var out = [];
+  for (var r = 1; r < values.length; r++) {
+    if (values[r][0] === '' || values[r][0] === null) continue;
+    var obj = { _row: r + 1 };
+    for (var c = 0; c < headers.length; c++) {
+      var v = values[r][c];
+      if (v instanceof Date) v = Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+      obj[headers[c]] = v;
+    }
+    out.push(obj);
+  }
+  return out;
+}
+
+function appendRecord_(sheetName, obj) {
+  var sh = getSheet_(sheetName);
+  var headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+  var row = headers.map(function (h) { return obj[h] !== undefined ? obj[h] : ''; });
+  sh.getRange(sh.getLastRow() + 1, 1, 1, headers.length).setValues([row]);
+}
+
+function updateRecord_(sheetName, rowIndex, changes) {
+  var sh = getSheet_(sheetName);
+  var n = sh.getLastColumn();
+  var headers = sh.getRange(1, 1, 1, n).getValues()[0].map(function (h) { return String(h).trim(); });
+  var range = sh.getRange(rowIndex, 1, 1, n);
+  var row = range.getValues()[0];
+  Object.keys(changes).forEach(function (key) {
+    var i = headers.indexOf(key);
+    if (i > -1) row[i] = changes[key];
+  });
+  range.setValues([row]);
+}
+
+function deleteRecord_(sheetName, rowIndex) {
+  getSheet_(sheetName).deleteRow(rowIndex);
+}
+
+function toMap_(rows, key) {
+  var m = {};
+  rows.forEach(function (r) { m[r[key]] = r; });
+  return m;
+}
+
+function generateID(prefix) {
+  var sheetName = ID_PREFIX[prefix];
+  if (!sheetName) throw new Error('Unknown ID prefix: ' + prefix);
+  var sh = getSheet_(sheetName);
+  var last = sh.getLastRow();
+  var max = 0;
+  if (last >= 2) {
+    var re = new RegExp('^' + prefix + '(\\d+)$');
+    sh.getRange(2, 1, last - 1, 1).getValues().forEach(function (r) {
+      var m = re.exec(String(r[0]).trim());
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    });
+  }
+  return prefix + String(max + 1).padStart(3, '0');
+}
+
+function today_() {
+  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+}
+
+function nowStamp_() {
+  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+}
+
+function isYes_(v) {
+  return /^(yes|true|1)$/i.test(String(v === undefined || v === null ? '' : v).trim());
+}
+
+/* ───────────────────── VALIDATION & ERRORS ───────────────────── */
+
+function fail_(message, code) {
+  var e = new Error(message);
+  e.isApiError = true;
+  e.code = code || 400;
+  throw e;
+}
+
+function str_(v, label, opt) {
+  opt = opt || {};
+  v = (v === undefined || v === null) ? '' : String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+  if (!v) { if (opt.required) fail_(label + ' is required'); return ''; }
+  if (opt.min && v.length < opt.min) fail_(label + ' must be at least ' + opt.min + ' characters');
+  if (opt.max && v.length > opt.max) fail_(label + ' must be at most ' + opt.max + ' characters');
+  return v;
+}
+
+function oneOf_(v, label, list, opt) {
+  v = str_(v, label, opt);
+  if (!v) return '';
+  var hit = list.filter(function (x) { return x.toLowerCase() === v.toLowerCase(); })[0];
+  if (!hit) fail_(label + ' must be one of: ' + list.join(', '));
+  return hit;
+}
+
+function isEmail_(s) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s); }
+
+function cleanPhone_(v, required) {
+  var s = str_(v, 'Phone', { required: required });
+  if (!s) return '';
+  s = s.replace(/[\s\-()]/g, '').replace(/^\+?91/, '');
+  if (!/^[6-9]\d{9}$/.test(s)) fail_('Phone must be a valid 10-digit mobile number');
+  return s;
+}
+
+function has_(p, k) { return p[k] !== undefined && p[k] !== null; }
+function isSellable_(lt) { return /sell/i.test(String(lt)); }
+function isExchangeable_(lt) { return /exchange/i.test(String(lt)); }
+function stripRow_(o) { var c = Object.assign({}, o); delete c._row; return c; }
+
+/* ───────────────────── PASSWORDS, TOKENS, AUTH ───────────────────── */
+
+function hashPassword_(password, salt) {
+  var D = Utilities.DigestAlgorithm.SHA_256;
+  var saltBytes = Utilities.newBlob(salt).getBytes();
+  var digest = Utilities.computeDigest(D, Utilities.newBlob(password).getBytes().concat(saltBytes));
+  for (var i = 1; i < CONFIG.HASH_ITERATIONS; i++) {
+    digest = Utilities.computeDigest(D, digest.concat(saltBytes));
+  }
+  return digest.map(function (b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
+}
+
+function safeEqual_(a, b) {
+  a = String(a); b = String(b);
+  if (a.length !== b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function getSecret_() {
+  var props = PropertiesService.getScriptProperties();
+  var s = props.getProperty('TOKEN_SECRET');
+  if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); props.setProperty('TOKEN_SECRET', s); }
+  return s;
+}
+
+function sign_(data) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(data, getSecret_()));
+}
+
+function createToken_(user) {
+  var payload = { uid: user.UserID, exp: Date.now() + CONFIG.TOKEN_TTL_SECONDS * 1000 };
+  var body = Utilities.base64EncodeWebSafe(JSON.stringify(payload));
+  return body + '.' + sign_(body);
+}
+
+function verifyToken_(token) {
+  if (!token || typeof token !== 'string' || token.indexOf('.') < 0) fail_('Authentication required', 401);
+  var parts = token.split('.');
+  if (parts.length !== 2 || !safeEqual_(parts[1], sign_(parts[0]))) fail_('Invalid session. Please log in again.', 401);
+  var payload;
+  try {
+    payload = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
+  } catch (e) { fail_('Invalid session. Please log in again.', 401); }
+  if (!payload.exp || payload.exp < Date.now()) fail_('Session expired. Please log in again.', 401);
+  return payload;
+}
+
+function validateUser(p) {
+  var payload = verifyToken_(p.token);
+  var user = getSheetData(SHEET.USERS).filter(function (u) {
+    return String(u.UserID === undefined || u.UserID === null ? '' : u.UserID).trim() ===
+      String(payload.uid === undefined || payload.uid === null ? '' : payload.uid).trim();
+  })[0];
+  if (!user) fail_('Account not found', 401);
+  if (user.Status !== 'Active') fail_('Your account is ' + String(user.Status).toLowerCase() + '. Contact support.', 403);
+  return user;
+}
+
+function checkAdmin(p) {
+  var user = validateUser(p);
+  if (user.Role !== ROLE.ADMIN) fail_('Admin access required', 403);
+  return user;
+}
+
+function tryUser_(p) {
+  if (!p.token) return null;
+  try { return validateUser(p); } catch (e) { return null; }
+}
+
+function publicUser_(u) {
+  return {
+    UserID: u.UserID, Name: u.Name, Email: u.Email, Phone: String(u.Phone || ''),
+    District: u.District, Role: u.Role, Status: u.Status, JoinedDate: u.JoinedDate
+  };
+}
+
+function loginFailKey_(email) { return 'lf_' + email.toLowerCase(); }
+
+function authenticate_(p, adminOnly) {
+  var email = str_(p.email, 'Email', { required: true, max: 100 }).toLowerCase();
+  var password = str_(p.password, 'Password', { required: true, max: 100 });
+  var cache = CacheService.getScriptCache();
+  var key = loginFailKey_(email);
+  if (Number(cache.get(key) || 0) >= CONFIG.MAX_LOGIN_ATTEMPTS) fail_('Too many failed attempts. Try again in 15 minutes.', 429);
+
+  var user = getSheetData(SHEET.USERS).filter(function (u) { return String(u.Email).toLowerCase() === email; })[0];
+  var ok = user && user.Salt && user.PasswordHash && safeEqual_(hashPassword_(password, String(user.Salt)), user.PasswordHash);
+  if (!ok || (adminOnly && user.Role !== ROLE.ADMIN)) {
+    cache.put(key, String(Number(cache.get(key) || 0) + 1), CONFIG.LOCKOUT_SECONDS);
+    fail_('Invalid email or password', 401);
+  }
+  if (user.Status !== 'Active') fail_('Your account is ' + String(user.Status).toLowerCase() + '. Contact support.', 403);
+  cache.remove(key);
+  return { token: createToken_(user), user: publicUser_(user) };
+}
+
+/* ───────────────────────── USER FUNCTIONS ───────────────────────── */
+
+function registerUser(p) {
+  var name = str_(p.name, 'Name', { required: true, min: 2, max: 60 });
+  var email = str_(p.email, 'Email', { required: true, max: 100 }).toLowerCase();
+  if (!isEmail_(email)) fail_('Enter a valid email address');
+  var phone = cleanPhone_(p.phone, true);
+  var district = str_(p.district, 'District', { required: true, max: 50 });
+  var password = str_(p.password, 'Password', { required: true, min: 8, max: 100 });
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) fail_('Password must contain letters and numbers');
+
+  var users = getSheetData(SHEET.USERS);
+  if (users.some(function (u) { return String(u.Email).toLowerCase() === email; })) fail_('This email is already registered', 409);
+
+  var salt = Utilities.getUuid();
+  var user = {
+    UserID: generateID('U'), Name: name, Email: email, Phone: phone, District: district,
+    Role: ROLE.USER, Status: 'Active', JoinedDate: today_(),
+    PasswordHash: hashPassword_(password, salt), Salt: salt
+  };
+  appendRecord_(SHEET.USERS, user);
+  return { message: 'Registration successful', data: { token: createToken_(user), user: publicUser_(user) } };
+}
+
+function loginUser(p) {
+  return { message: 'Login successful', data: authenticate_(p, false) };
+}
+
+function getUserProfile(p) {
+  return { message: 'Profile loaded', data: publicUser_(validateUser(p)) };
+}
+
+function updateUserProfile(p) {
+  var user = validateUser(p);
+  var changes = {};
+  if (has_(p, 'name')) changes.Name = str_(p.name, 'Name', { required: true, min: 2, max: 60 });
+  if (has_(p, 'phone')) changes.Phone = cleanPhone_(p.phone, true);
+  if (has_(p, 'district')) changes.District = str_(p.district, 'District', { required: true, max: 50 });
+
+  if (has_(p, 'newPassword')) {
+    var current = str_(p.currentPassword, 'Current password', { required: true });
+    if (!safeEqual_(hashPassword_(current, String(user.Salt)), user.PasswordHash)) fail_('Current password is incorrect', 401);
+    var np = str_(p.newPassword, 'New password', { required: true, min: 8, max: 100 });
+    if (!/[A-Za-z]/.test(np) || !/\d/.test(np)) fail_('Password must contain letters and numbers');
+    var salt = Utilities.getUuid();
+    changes.Salt = salt;
+    changes.PasswordHash = hashPassword_(np, salt);
+  }
+  if (Object.keys(changes).length === 0) fail_('Nothing to update');
+  updateRecord_(SHEET.USERS, user._row, changes);
+  return { message: 'Profile updated', data: publicUser_(Object.assign({}, user, changes)) };
+}
+
+/* ───────────────────────── BOOK HELPERS ───────────────────────── */
+
+function getBookOrFail_(bookId) {
+  var id = str_(bookId, 'Book ID', { required: true, max: 30 });
+  var book = getSheetData(SHEET.BOOKS).filter(function (b) {
+    return String(b.BookID === undefined || b.BookID === null ? '' : b.BookID).trim() === id;
+  })[0];
+  if (!book) fail_('Book not found', 404);
+  return book;
+}
+
+function bookView_(b, usersMap) {
+  var out = stripRow_(b);
+  out.Price = Number(b.Price) || 0;
+  var seller = usersMap[b.SellerID];
+  out.SellerName = seller ? seller.Name : 'Unknown';
+  return out;
+}
+
+function processImage_(img, bookId) {
+  img = (img === undefined || img === null) ? '' : String(img).trim();
+  if (!img) return '';
+  if (/^https?:\/\//i.test(img)) {
+    if (img.length > 2000) fail_('Image URL is too long');
+    return img;
+  }
+  var m = /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+\/=\s]+)$/.exec(img);
+  if (!m) fail_('Image must be an http(s) URL or a base64 PNG/JPEG/WEBP/GIF data URL');
+  var bytes = Utilities.base64Decode(m[2].replace(/\s/g, ''));
+  if (bytes.length > CONFIG.MAX_IMAGE_BYTES) fail_('Image is too large (max 2 MB). Please compress it.');
+  var ext = m[1].replace('jpeg', 'jpg');
+  var mime = 'image/' + (ext === 'jpg' ? 'jpeg' : ext);
+  var blob = Utilities.newBlob(bytes, mime, bookId + '.' + ext);
+  var file = getImageFolder_().createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  return 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1000';
+}
+
+function getImageFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('IMAGE_FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { } }
+  var folder = DriveApp.createFolder(CONFIG.IMAGE_FOLDER_NAME);
+  props.setProperty('IMAGE_FOLDER_ID', folder.getId());
+  return folder;
+}
+
+function validateBookInput_(p, existing) {
+  var isNew = !existing;
+  var out = {};
+  if (isNew || has_(p, 'title'))    out.Title = str_(p.title, 'Title', { required: true, max: 150 });
+  if (isNew || has_(p, 'author'))   out.Author = str_(p.author, 'Author', { required: true, max: 100 });
+  if (isNew || has_(p, 'category')) out.Category = str_(p.category, 'Category', { required: true, max: 50 });
+  if (isNew || has_(p, 'condition')) out.Condition = oneOf_(p.condition, 'Condition', CONDITIONS, { required: true });
+  if (isNew || has_(p, 'listingType')) out.ListingType = oneOf_(p.listingType, 'Listing type', LISTING_TYPES, { required: true });
+  if (has_(p, 'district')) out.District = str_(p.district, 'District', { required: true, max: 50 });
+
+  if (isNew || has_(p, 'price') || has_(p, 'listingType')) {
+    var lt = out.ListingType || (existing && existing.ListingType);
+    if (isSellable_(lt)) {
+      var price = Number(has_(p, 'price') ? p.price : existing && existing.Price);
+      if (!isFinite(price) || price <= 0) fail_('Price must be greater than 0 for books listed for sale');
+      if (price > 100000) fail_('Price is too high');
+      out.Price = Math.round(price * 100) / 100;
+    } else {
+      out.Price = 0;
+    }
+  }
+  return out;
+}
+
+function queryBooks_(p, requireQuery) {
+  var q = str_(has_(p, 'query') ? p.query : p.q, 'Search query', { max: 100 }).toLowerCase();
+  if (requireQuery && !q) fail_('Search query is required');
+
+  var same = function (a, b) { return String(a).toLowerCase() === String(b).toLowerCase(); };
+  var books = getSheetData(SHEET.BOOKS).filter(function (b) {
+    return b.Status === BOOK_STATUS.AVAILABLE && !b.ReservedExchangeID;
+  });
+
+  if (q) books = books.filter(function (b) { return [b.Title, b.Author, b.Category].join(' ').toLowerCase().indexOf(q) > -1; });
+  if (p.category) books = books.filter(function (b) { return same(b.Category, p.category); });
+  if (p.condition) books = books.filter(function (b) { return same(b.Condition, p.condition); });
+  if (p.district) books = books.filter(function (b) { return same(b.District, p.district); });
+  if (p.listingType) {
+    var lt = String(p.listingType).toLowerCase();
+    books = books.filter(function (b) { return String(b.ListingType).toLowerCase().indexOf(lt) > -1; });
+  }
+  if (p.minPrice !== undefined && p.minPrice !== '') {
+    var min = Number(p.minPrice); if (!isFinite(min)) fail_('minPrice must be a number');
+    books = books.filter(function (b) { return Number(b.Price) >= min; });
+  }
+  if (p.maxPrice !== undefined && p.maxPrice !== '') {
+    var max = Number(p.maxPrice); if (!isFinite(max)) fail_('maxPrice must be a number');
+    books = books.filter(function (b) { return Number(b.Price) <= max; });
+  }
+
+  var sort = String(p.sortBy || 'newest');
+  books.sort(function (a, b) {
+    if (sort === 'priceLow') return Number(a.Price) - Number(b.Price);
+    if (sort === 'priceHigh') return Number(b.Price) - Number(a.Price);
+    return b._row - a._row;
+  });
+
+  var limit = parseInt(p.limit, 10); if (!isFinite(limit) || limit < 1) limit = CONFIG.DEFAULT_PAGE_SIZE;
+  limit = Math.min(limit, CONFIG.MAX_PAGE_SIZE);
+  var page = parseInt(p.page, 10); if (!isFinite(page) || page < 1) page = 1;
+  var total = books.length;
+  var usersMap = toMap_(getSheetData(SHEET.USERS), 'UserID');
+  var slice = books.slice((page - 1) * limit, page * limit).map(function (b) { return bookView_(b, usersMap); });
+  return { books: slice, total: total, page: page, limit: limit, totalPages: Math.max(1, Math.ceil(total / limit)) };
+}
+
+function removeBookCore_(book, byAdmin, actor) {
+  if (book.Status === BOOK_STATUS.SOLD || book.Status === BOOK_STATUS.EXCHANGED) {
+    fail_('Sold or exchanged books are kept for order history and cannot be deleted');
+  }
+  if (book.ReservedExchangeID) {
+    fail_('This book is reserved for an exchange. Resolve or cancel that exchange first.');
+  }
+  // Historical order/exchange rows are intentionally not rewritten here.
+  deleteRecord_(SHEET.BOOKS, book._row);
+}
+
+/* ───────────────────────── BOOK FUNCTIONS ───────────────────────── */
+
+function getBooks(p)    { return { message: 'Books loaded', data: queryBooks_(p, false) }; }
+function searchBooks(p) { return { message: 'Search results', data: queryBooks_(p, true) }; }
+function filterBooks(p) { return { message: 'Filtered books', data: queryBooks_(p, false) }; }
+
+function getBookById(p) {
+  var book = getBookOrFail_(p.bookId);
+  var viewer = tryUser_(p);
+  var isOwner = viewer && viewer.UserID === book.SellerID;
+  var isAdmin = viewer && viewer.Role === ROLE.ADMIN;
+  if ((book.Status === BOOK_STATUS.PENDING || book.Status === BOOK_STATUS.REJECTED) && !isOwner && !isAdmin) {
+    fail_('Book not found', 404);
+  }
+  var usersMap = toMap_(getSheetData(SHEET.USERS), 'UserID');
+  var out = bookView_(book, usersMap);
+  var seller = usersMap[book.SellerID];
+  out.SellerDistrict = seller ? seller.District : '';
+  return { message: 'Book loaded', data: out };
+}
+
+function addBook(p) {
+  var user = validateUser(p);
+  var fields = validateBookInput_(p, null);
+  var bookId = generateID('B');
+  var book = Object.assign({
+    BookID: bookId,
+    SellerID: user.UserID,
+    ImageURL: processImage_(p.imageURL, bookId),
+    District: user.District,
+    Status: BOOK_STATUS.PENDING,
+    AddedDate: today_(),
+    ReservedExchangeID: ''
+  }, fields);
+  if (has_(p, 'district')) book.District = fields.District;
+  appendRecord_(SHEET.BOOKS, book);
+  return { message: 'Book submitted. It will be visible once an admin approves it.', data: book };
+}
+
+function updateBook(p) {
+  var user = validateUser(p);
+  var book = getBookOrFail_(p.bookId);
+  if (book.SellerID !== user.UserID) fail_('You can only edit your own listings', 403);
+  if (book.ReservedExchangeID) fail_('This book is reserved for an exchange and cannot be edited right now');
+  if ([BOOK_STATUS.PENDING, BOOK_STATUS.AVAILABLE, BOOK_STATUS.UNAVAILABLE, BOOK_STATUS.REJECTED].indexOf(book.Status) === -1) {
+    fail_('A ' + String(book.Status).toLowerCase() + ' book cannot be edited');
+  }
+  var changes = validateBookInput_(p, book);
+  if (has_(p, 'imageURL')) changes.ImageURL = processImage_(p.imageURL, book.BookID);
+  if (has_(p, 'status')) {
+    if ([BOOK_STATUS.AVAILABLE, BOOK_STATUS.UNAVAILABLE].indexOf(book.Status) === -1) {
+      fail_('Availability can only be changed for approved listings');
+    }
+    changes.Status = oneOf_(p.status, 'Availability', [BOOK_STATUS.AVAILABLE, BOOK_STATUS.UNAVAILABLE], { required: true });
+  }
+  if (Object.keys(changes).length === 0) fail_('Nothing to update');
+  if (book.Status === BOOK_STATUS.REJECTED && !changes.Status) changes.Status = BOOK_STATUS.PENDING;
+  updateRecord_(SHEET.BOOKS, book._row, changes);
+  return { message: 'Book updated', data: stripRow_(Object.assign({}, book, changes)) };
+}
+
+function deleteBook(p) {
+  var user = validateUser(p);
+  var book = getBookOrFail_(p.bookId);
+  if (book.SellerID !== user.UserID) fail_('You can only delete your own listings', 403);
+  removeBookCore_(book, false, user);
+  return { message: 'Book deleted', data: { BookID: book.BookID } };
+}
+
+function getMyBooks(p) {
+  var user = validateUser(p);
+  var usersMap = toMap_(getSheetData(SHEET.USERS), 'UserID');
+  var books = getSheetData(SHEET.BOOKS)
+    .filter(function (b) { return b.SellerID === user.UserID; })
+    .sort(function (a, b) { return b._row - a._row; })
+    .map(function (b) { return bookView_(b, usersMap); });
+  return { message: 'Your books', data: books };
+}
+
+/* ───────────────────────── ORDERS ───────────────────────── */
+
+function createOrder(p) {
+  var buyer = validateUser(p);
+  var book = getBookOrFail_(p.bookId);
+
+  if (book.SellerID === buyer.UserID) fail_('You cannot buy your own book');
+  if (book.Status !== BOOK_STATUS.AVAILABLE || book.ReservedExchangeID) fail_('This book is no longer available');
+  if (!isSellable_(book.ListingType)) fail_('This book is not listed for sale');
+
+  var duplicate = getSheetData(SHEET.ORDERS).some(function (o) {
+    return o.BookID === book.BookID && (o.OrderStatus === ORDER_STATUS.PENDING || o.OrderStatus === ORDER_STATUS.CONFIRMED);
+  });
+  if (duplicate) fail_('Another order is already in progress for this book', 409);
+
+  var order = {
+    OrderID: generateID('O'), BookID: book.BookID, BuyerID: buyer.UserID, SellerID: book.SellerID,
+    Date: today_(), Amount: Number(book.Price) || 0,
+    PaymentStatus: PAYMENT_STATUS.PENDING, OrderStatus: ORDER_STATUS.PENDING
+  };
+  appendRecord_(SHEET.ORDERS, order);
+  updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.RESERVED });
+  return { message: 'Order placed successfully', data: order };
+}
+
+function cancelOrder(p) {
+  var user = validateUser(p);
+  var id = str_(p.orderId, 'Order ID', { required: true, max: 30 });
+  var order = getSheetData(SHEET.ORDERS).filter(function (o) { return o.OrderID === id; })[0];
+  if (!order) fail_('Order not found', 404);
+  if (order.BuyerID !== user.UserID && order.SellerID !== user.UserID) fail_('You are not part of this order', 403);
+  if (order.OrderStatus !== ORDER_STATUS.PENDING) fail_('Only pending orders can be cancelled');
+
+  updateRecord_(SHEET.ORDERS, order._row, { OrderStatus: ORDER_STATUS.CANCELLED, PaymentStatus: PAYMENT_STATUS.CANCELLED });
+  releaseBook_(order.BookID);
+  return { message: 'Order cancelled', data: { OrderID: order.OrderID, OrderStatus: ORDER_STATUS.CANCELLED } };
+}
+
+function releaseBook_(bookId) {
+  var book = getSheetData(SHEET.BOOKS).filter(function (b) { return b.BookID === bookId; })[0];
+  // Never release a book that belongs to an exchange reservation.
+  if (book && book.Status === BOOK_STATUS.RESERVED && !book.ReservedExchangeID) {
+    updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.AVAILABLE });
+  }
+}
+
+function getMyOrders(p) {
+  var user = validateUser(p);
+  var books = toMap_(getSheetData(SHEET.BOOKS), 'BookID');
+  var users = toMap_(getSheetData(SHEET.USERS), 'UserID');
+  var list = getSheetData(SHEET.ORDERS)
+    .filter(function (o) { return o.BuyerID === user.UserID || o.SellerID === user.UserID; })
+    .sort(function (a, b) { return b._row - a._row; })
+    .map(function (o) {
+      var mine = o.BuyerID === user.UserID ? 'Buyer' : 'Seller';
+      var other = users[mine === 'Buyer' ? o.SellerID : o.BuyerID];
+      var out = enrichOrder_(o, books, users);
+      out.MyRole = mine;
+      out.CounterpartName = other ? other.Name : 'Unknown';
+      out.CounterpartPhone = other ? String(other.Phone || '') : '';
+      return out;
+    });
+  return { message: 'Your orders', data: list };
+}
+
+function enrichOrder_(o, books, users) {
+  var out = stripRow_(o);
+  out.Amount = Number(o.Amount) || 0;
+  var b = books[o.BookID], buyer = users[o.BuyerID], seller = users[o.SellerID];
+  out.BookTitle = b ? b.Title : '(deleted book)';
+  out.BookImage = b ? b.ImageURL : '';
+  out.BuyerName = buyer ? buyer.Name : 'Unknown';
+  out.SellerName = seller ? seller.Name : 'Unknown';
+  return out;
+}
+
+/* ───────────────────────── REPORTS ───────────────────────── */
+
+function submitReport(p) {
+  var user = validateUser(p);
+  var book = getBookOrFail_(p.bookId);
+  var reason = str_(p.reason, 'Reason', { required: true, min: 5, max: 500 });
+  if (book.SellerID === user.UserID) fail_('You cannot report your own listing');
+
+  var dup = getSheetData(SHEET.REPORTS).some(function (r) {
+    return r.BookID === book.BookID && r.ReportedByUserID === user.UserID && r.Status === 'Pending';
+  });
+  if (dup) fail_('You have already reported this book. It is under review.', 409);
+
+  var report = { ReportID: generateID('R'), ReportedByUserID: user.UserID, BookID: book.BookID, Reason: reason, Date: today_(), Status: 'Pending' };
+  appendRecord_(SHEET.REPORTS, report);
+  return { message: 'Report submitted. Thank you!', data: report };
+}
+
+/* ───────────────────────── ADMIN FUNCTIONS ───────────────────────── */
+
+function adminLogin(p) {
+  return { message: 'Admin login successful', data: authenticate_(p, true) };
+}
+
+function countBy_(rows, field) {
+  var m = {};
+  rows.forEach(function (r) { var k = r[field] || 'Unknown'; m[k] = (m[k] || 0) + 1; });
+  return m;
+}
+
+function getDashboardStats(p) {
+  checkAdmin(p);
+  var users = getSheetData(SHEET.USERS), books = getSheetData(SHEET.BOOKS);
+  var connections = getSheetData(SHEET.CONNECTIONS), reports = getSheetData(SHEET.REPORTS);
+  var historicalOrders = getSheetData(SHEET.ORDERS), historicalExchanges = getSheetData(SHEET.EXCHANGE);
+
+  return {
+    message: 'Dashboard stats',
+    data: {
+      users: { total: users.length, byStatus: countBy_(users, 'Status'), byRole: countBy_(users, 'Role') },
+      books: { total: books.length, byStatus: countBy_(books, 'Status') },
+      connections: { total: connections.length, byStatus: countBy_(connections, 'Status') },
+      historicalTransactions: { orders: historicalOrders.length, exchanges: historicalExchanges.length },
+      reports: { total: reports.length, byStatus: countBy_(reports, 'Status') }
+    }
+  };
+}
+
+function filterByStatus_(rows, field, status) {
+  if (!status) return rows;
+  return rows.filter(function (r) { return String(r[field]).toLowerCase() === String(status).toLowerCase(); });
+}
+
+function getAllUsers(p) {
+  checkAdmin(p);
+  var list = filterByStatus_(getSheetData(SHEET.USERS), 'Status', p.status).map(publicUser_);
+  return { message: 'All users', data: list };
+}
+
+function updateUserStatus(p) {
+  var admin = checkAdmin(p);
+  var id = str_(p.userId, 'User ID', { required: true, max: 30 });
+  var status = oneOf_(p.status, 'Status', USER_STATUS, { required: true });
+  var target = getSheetData(SHEET.USERS).filter(function (u) { return u.UserID === id; })[0];
+  if (!target) fail_('User not found', 404);
+  if (target.UserID === admin.UserID) fail_('You cannot change your own status');
+  if (target.Role === ROLE.ADMIN) fail_('Admin accounts cannot be changed here', 403);
+  updateRecord_(SHEET.USERS, target._row, { Status: status });
+  return { message: 'User ' + status.toLowerCase(), data: publicUser_(Object.assign({}, target, { Status: status })) };
+}
+
+function getAllBooks(p) {
+  checkAdmin(p);
+  var usersMap = toMap_(getSheetData(SHEET.USERS), 'UserID');
+  var list = filterByStatus_(getSheetData(SHEET.BOOKS), 'Status', p.status)
+    .sort(function (a, b) { return b._row - a._row; })
+    .map(function (b) { return bookView_(b, usersMap); });
+  return { message: 'All books', data: list };
+}
+
+function approveBook(p) {
+  checkAdmin(p);
+  var book = getBookOrFail_(p.bookId);
+  if (book.Status !== BOOK_STATUS.PENDING && book.Status !== BOOK_STATUS.REJECTED) fail_('Only pending or rejected books can be approved');
+  updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.AVAILABLE });
+  return { message: 'Book approved', data: { BookID: book.BookID, Status: BOOK_STATUS.AVAILABLE } };
+}
+
+function rejectBook(p) {
+  checkAdmin(p);
+  var book = getBookOrFail_(p.bookId);
+  if (book.Status !== BOOK_STATUS.PENDING && book.Status !== BOOK_STATUS.AVAILABLE) fail_('Only pending or available books can be rejected');
+  if (book.ReservedExchangeID) fail_('This book is reserved for an exchange. Cancel the exchange first.');
+  var reason = str_(p.reason, 'Reason', { required: true, min: 5, max: 500 });
+  updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.REJECTED, RejectionReason: reason });
+  return { message: 'Book rejected', data: { BookID: book.BookID, Status: BOOK_STATUS.REJECTED } };
+}
+
+function adminDeleteBook(p) {
+  var admin = checkAdmin(p);
+  var book = getBookOrFail_(p.bookId);
+  removeBookCore_(book, true, admin);
+  return { message: 'Book deleted', data: { BookID: book.BookID } };
+}
+
+function getAllOrders(p) {
+  checkAdmin(p);
+  var books = toMap_(getSheetData(SHEET.BOOKS), 'BookID');
+  var users = toMap_(getSheetData(SHEET.USERS), 'UserID');
+  var list = filterByStatus_(getSheetData(SHEET.ORDERS), 'OrderStatus', p.status)
+    .sort(function (a, b) { return b._row - a._row; })
+    .map(function (o) { return enrichOrder_(o, books, users); });
+  return { message: 'All orders', data: list };
+}
+
+function updateOrderStatus(p) {
+  checkAdmin(p);
+  var id = str_(p.orderId, 'Order ID', { required: true, max: 30 });
+  var status = oneOf_(p.status, 'Order status', Object.keys(ORDER_TRANSITIONS), { required: true });
+  var order = getSheetData(SHEET.ORDERS).filter(function (o) { return o.OrderID === id; })[0];
+  if (!order) fail_('Order not found', 404);
+  if (ORDER_TRANSITIONS[order.OrderStatus].indexOf(status) === -1) {
+    fail_('Cannot change order from ' + order.OrderStatus + ' to ' + status);
+  }
+
+  var changes = { OrderStatus: status };
+  if (status === ORDER_STATUS.COMPLETED) {
+    changes.PaymentStatus = PAYMENT_STATUS.PAID;
+    var book = getSheetData(SHEET.BOOKS).filter(function (b) { return b.BookID === order.BookID; })[0];
+    if (book) updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.SOLD });
+  } else if (status === ORDER_STATUS.CANCELLED) {
+    changes.PaymentStatus = PAYMENT_STATUS.CANCELLED;
+    releaseBook_(order.BookID);
+  }
+  updateRecord_(SHEET.ORDERS, order._row, changes);
+  return { message: 'Order ' + status.toLowerCase(), data: stripRow_(Object.assign({}, order, changes)) };
+}
+
+function getAllReports(p) {
+  checkAdmin(p);
+  var books = toMap_(getSheetData(SHEET.BOOKS), 'BookID');
+  var users = toMap_(getSheetData(SHEET.USERS), 'UserID');
+  var list = filterByStatus_(getSheetData(SHEET.REPORTS), 'Status', p.status)
+    .sort(function (a, b) { return b._row - a._row; })
+    .map(function (r) {
+      var out = stripRow_(r);
+      var b = books[r.BookID], u = users[r.ReportedByUserID];
+      out.BookTitle = b ? b.Title : '(deleted book)';
+      out.BookSellerID = b ? b.SellerID : '';
+      out.ReportedByName = u ? u.Name : 'Unknown';
+      return out;
+    });
+  return { message: 'All reports', data: list };
+}
+
+function updateReportStatus(p) {
+  checkAdmin(p);
+  var id = str_(p.reportId, 'Report ID', { required: true, max: 30 });
+  var status = oneOf_(p.status, 'Status', REPORT_STATUS, { required: true });
+  var report = getSheetData(SHEET.REPORTS).filter(function (r) { return r.ReportID === id; })[0];
+  if (!report) fail_('Report not found', 404);
+  updateRecord_(SHEET.REPORTS, report._row, { Status: status });
+  return { message: 'Report ' + status.toLowerCase(), data: { ReportID: id, Status: status } };
+}
+
+/* ───────────────────────── TEST HELPER ───────────────────────── */
+
+function testRouter() {
+  var out = doPost({ postData: { contents: JSON.stringify({ action: 'getBooks' }) } });
+  Logger.log(out.getContent());
+}
+
+
+

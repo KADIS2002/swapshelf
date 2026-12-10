@@ -6,7 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check:backend": "node scripts/check-backend.mjs",
+    "test:backend": "node scripts/test-backend.mjs",
+    "build:backend": "node scripts/build-backend.mjs",
+    "deploy:backend": "powershell -NoProfile -ExecutionPolicy Bypass -File backend/deploy.ps1"
   },
   "dependencies": {
     "axios": "^1.6.0",

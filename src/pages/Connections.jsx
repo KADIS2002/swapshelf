@@ -134,7 +134,7 @@ export default function Connections() {
   const current = lists[activeTab]
   return <div className="container-page py-8 max-w-5xl">
     <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-6">
-      <div><h1 className="font-serif font-bold text-2xl text-charcoal">My Connections</h1><p className="text-sm text-charcoal/55">Manage requests and continue accepted conversations.</p></div>
+      <div><h1 className="font-serif font-bold text-2xl text-charcoal">My Connections</h1><p className="text-sm text-charcoal/55">Continue private chats and manage any older requests.</p></div>
       <Button variant="outline" size="sm" onClick={refresh} loading={loading}><RefreshCw className="w-4 h-4 mr-2" />Refresh</Button>
     </div>
     <div className="flex gap-2 overflow-x-auto pb-2 mb-5" role="tablist" aria-label="Connection categories">
@@ -143,6 +143,6 @@ export default function Connections() {
     {loading ? <div className="space-y-3"><div className="h-28 rounded-2xl bg-sage/60 animate-pulse" /><div className="h-28 rounded-2xl bg-sage/60 animate-pulse" /></div>
       : error ? <Card className="p-6 text-center"><p className="text-sm text-charcoal/65">{error}</p><Button variant="outline" size="sm" className="mt-3" onClick={refresh}>Try again</Button></Card>
         : current.length ? <div className="space-y-3">{current.map((connection) => renderCard(connection, activeTab === 'received'))}</div>
-          : <Card className="p-10 text-center"><MessageCircle className="w-9 h-9 text-forest/35 mx-auto mb-3" /><h2 className="font-serif font-semibold text-charcoal">Nothing here yet</h2><p className="text-sm text-charcoal/55 mt-1">{activeTab === 'received' ? 'New requests from other readers will appear here.' : activeTab === 'sent' ? 'Requests you send will appear here with their pending status.' : activeTab === 'active' ? 'Accepted requests become private chats.' : 'Requests and conversations in this category will appear here.'}</p></Card>}
+          : <Card className="p-10 text-center"><MessageCircle className="w-9 h-9 text-forest/35 mx-auto mb-3" /><h2 className="font-serif font-semibold text-charcoal">Nothing here yet</h2><p className="text-sm text-charcoal/55 mt-1">{activeTab === 'received' ? 'New Buy and Request Exchange actions open a private chat immediately, so they appear under Active Chats.' : activeTab === 'sent' ? 'Older sent requests appear here with their pending status.' : activeTab === 'active' ? 'Open a book and choose Buy This Book or Request Exchange to start a private chat.' : 'Requests and conversations in this category will appear here.'}</p></Card>}
   </div>
 }

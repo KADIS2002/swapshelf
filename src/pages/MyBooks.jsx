@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { getMyBooks, deleteBook } from '../api/endpoints'
+import { getMyBooks, updateBook, deleteBook } from '../api/endpoints'
 import { useToast } from '../components/common/Toast'
 import BookCover from '../components/common/BookCover'
 import Skeleton from '../components/common/Skeleton'
@@ -17,6 +17,7 @@ const MyBooks = () => {
   const [books, setBooks] = useState([])
   const [loading, setLoading] = useState(true)
   const [deletingId, setDeletingId] = useState(null)
+  const [statusUpdatingId, setStatusUpdatingId] = useState(null)
   const toast = Toast()
 
   useEffect(() => {
@@ -47,6 +48,28 @@ const MyBooks = () => {
       toast.error(err.message || 'Delete failed')
     } finally {
       setDeletingId(null)
+    }
+  }
+
+  // Owners mark a book unavailable once it has been sold or exchanged. SwapShelf
+  // never changes availability automatically when a conversation starts.
+  const handleToggleStatus = async (book) => {
+    const nextStatus = book.Status === 'Available' ? 'Unavailable' : 'Available'
+    setStatusUpdatingId(book.BookID)
+    try {
+      await updateBook({ token: userToken, bookId: book.BookID, status: nextStatus })
+      setBooks((current) =>
+        current.map((b) => (b.BookID === book.BookID ? { ...b, Status: nextStatus } : b)),
+      )
+      toast.success(
+        nextStatus === 'Unavailable'
+          ? 'Book marked unavailable'
+          : 'Book marked available',
+      )
+    } catch (err) {
+      toast.error(err.message || 'Could not update availability')
+    } finally {
+      setStatusUpdatingId(null)
     }
   }
 
@@ -129,6 +152,19 @@ const MyBooks = () => {
                     {deletingId === book.BookID ? 'Deleting…' : 'Delete'}
                   </button>
                 </div>
+                {(book.Status === 'Available' || book.Status === 'Unavailable') && (
+                  <button
+                    onClick={() => handleToggleStatus(book)}
+                    disabled={statusUpdatingId === book.BookID}
+                    className="mt-2 w-full bg-sage/60 text-charcoal text-xs py-2 rounded-xl font-medium hover:bg-sage transition-colors text-center disabled:opacity-50 disabled:pointer-events-none"
+                  >
+                    {statusUpdatingId === book.BookID
+                      ? 'Updating…'
+                      : book.Status === 'Available'
+                        ? 'Mark as Unavailable'
+                        : 'Mark as Available'}
+                  </button>
+                )}
               </div>
             </div>
           ))}

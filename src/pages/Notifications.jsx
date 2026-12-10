@@ -14,6 +14,7 @@ const typeStyle = {
 }
 
 const notificationTarget = (notification) => {
+  if (notification.Title === 'New buying enquiry' || notification.Title === 'New exchange enquiry') return `/messages/${notification.ConnectionID}`
   if (notification.Title === 'New sale enquiry' || notification.Title === 'New exchange request') return '/connections?tab=received'
   if (notification.Title === 'Connection rejected') return '/connections?tab=rejected'
   if (notification.Title === 'Conversation closed' || notification.Title === 'Conversation blocked') return '/connections?tab=closed'
@@ -49,7 +50,7 @@ const Notifications = () => {
             <Bell className="w-6 h-6 text-forest" /> Notifications
           </h2>
           <p className="text-charcoal/50 text-sm">
-            Updates about your SwapShelf connection requests.
+            Updates about your SwapShelf conversations and connection requests.
             {unread > 0 ? ` ${unread} unread.` : ''}
           </p>
         </div>

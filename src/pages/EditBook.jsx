@@ -41,6 +41,7 @@ const EditBook = () => {
     listingType: 'Sell',
     price: '',
     district: '',
+    status: 'Available',
   })
   const [errors, setErrors] = useState({})
   const [loading, setLoading] = useState(true)
@@ -68,6 +69,7 @@ const EditBook = () => {
         listingType: data.ListingType || 'Sell',
         price: data.Price ? String(data.Price) : '',
         district: data.District || '',
+        status: data.Status === 'Unavailable' ? 'Unavailable' : 'Available',
       })
     } catch (err) {
       toast.error(err.message || 'Book not found')
@@ -115,6 +117,7 @@ const EditBook = () => {
     }
 
     const isSell = form.listingType.toLowerCase().includes('sell')
+    const canEditStatus = book?.Status === 'Available' || book?.Status === 'Unavailable'
 
     setSaving(true)
     try {
@@ -129,6 +132,7 @@ const EditBook = () => {
         listingType: form.listingType,
         price: isSell ? Number(form.price) : 0,
         district: form.district.trim() || undefined,
+        ...(canEditStatus ? { status: form.status } : {}),
       })
       toast.success('Book updated!')
       navigate('/my-books')
@@ -274,6 +278,26 @@ const EditBook = () => {
               disabled={!form.listingType.toLowerCase().includes('sell')}
             />
           </div>
+
+          {(book?.Status === 'Available' || book?.Status === 'Unavailable') && (
+            <div>
+              <label className="block text-sm font-medium text-charcoal mb-1.5 font-sans">
+                Availability
+              </label>
+              <select
+                value={form.status}
+                onChange={handleChange('status')}
+                className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+              >
+                <option value="Available">Available — visible in Browse Books</option>
+                <option value="Unavailable">Unavailable — hidden from Browse Books</option>
+              </select>
+              <p className="mt-1.5 text-xs text-charcoal/50">
+                Choose Unavailable when you have sold or exchanged the book.
+                No purchase is processed by SwapShelf.
+              </p>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>

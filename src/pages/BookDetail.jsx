@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { getBookById, createConnectionRequest, deleteBook, getMyBooks } from '../api/endpoints'
+import { getBookById, startBookConversation, deleteBook } from '../api/endpoints'
 import { requestNotificationRefresh } from '../contexts/NotificationContext'
 import { useToast } from '../components/common/Toast'
 import BookCover from '../components/common/BookCover'
@@ -9,10 +9,34 @@ import Button from '../components/common/Button'
 import Card from '../components/common/Card'
 import ConditionBadge from '../components/common/ConditionBadge'
 import StatusBadge from '../components/common/StatusBadge'
-import { MapPin, ShoppingBag, RefreshCw, Edit, Trash2, X } from 'lucide-react'
-import { toList, toObject } from '../utils/normalize'
+import { MapPin, ShoppingBag, RefreshCw, Edit, Trash2 } from 'lucide-react'
+import { toObject } from '../utils/normalize'
 
 const Toast = useToast
+
+const draftFor = (intent, title) =>
+  intent === 'BUY'
+    ? `Hi! I'm interested in buying your book ${title}. Is it still available?`
+    : "Hi! I'm interested in exchanging a book with you. Is this book available for exchange?"
+
+const chatContextKey = (connectionId) => `swapshelf:chat-context:${connectionId}`
+
+const storeChatContext = (connectionId, context) => {
+  try {
+    window.sessionStorage.setItem(chatContextKey(connectionId), JSON.stringify(context))
+  } catch {
+    // Session storage can be unavailable in private modes; router state is
+    // still passed to the chat page.
+  }
+}
+
+const conversationErrorMessage = (err) => {
+  const raw = String(err?.message || 'Could not open the conversation')
+  if (/unknown action/i.test(raw)) {
+    return 'Chat is not enabled on the server yet. The Google Apps Script backend needs to be updated and redeployed before Buy or Exchange can open a chat.'
+  }
+  return raw
+}
 
 const BookDetail = () => {
   const { id } = useParams()
@@ -22,12 +46,8 @@ const BookDetail = () => {
   const [book, setBook] = useState(null)
   const [loading, setLoading] = useState(true)
   const [action, setAction] = useState(null)
+  const [actionError, setActionError] = useState('')
   const [error, setError] = useState('')
-  const [exchangeOpen, setExchangeOpen] = useState(false)
-  const [offeredBooks, setOfferedBooks] = useState([])
-  const [offeredBookId, setOfferedBookId] = useState('')
-  const [exchangeMessage, setExchangeMessage] = useState('')
-  const [loadingMyBooks, setLoadingMyBooks] = useState(false)
   const toast = Toast()
 
   useEffect(() => {
@@ -35,25 +55,10 @@ const BookDetail = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, userToken])
 
-  useEffect(() => {
-    if (!exchangeOpen || !userToken) return undefined
-    let active = true
-    setLoadingMyBooks(true)
-    getMyBooks(userToken).then((result) => {
-      if (!active) return
-      const eligible = toList(result, ['books']).filter((item) =>
-        item.Status === 'Available' && !item.ReservedExchangeID && /exchange/i.test(String(item.ListingType || '')) && item.BookID !== id,
-      )
-      setOfferedBooks(eligible)
-    }).catch((err) => {
-      if (active) toast.error(err.message || 'Could not load your eligible books')
-    }).finally(() => { if (active) setLoadingMyBooks(false) })
-    return () => { active = false }
-  }, [exchangeOpen, userToken, id])
-
   const loadBook = async () => {
     setLoading(true)
     setError('')
+    setActionError('')
     try {
       const res = await getBookById(id, userToken)
       setBook(toObject(res))
@@ -65,53 +70,117 @@ const BookDetail = () => {
     }
   }
 
-  const handleSaleEnquiry = async () => {
+  const openConversation = async (intent) => {
+    setActionError('')
+
     if (!userToken) {
-      toast.info('Please log in to contact the seller')
+      toast.info(intent === 'BUY' ? 'Please log in to contact the seller' : 'Please log in to request an exchange')
       navigate('/login', { state: { from: location.pathname } })
       return
     }
 
-    setAction('sale')
-    try {
-      await createConnectionRequest({ token: userToken, connectionType: 'SALE_ENQUIRY', bookId: id })
-      requestNotificationRefresh()
-      toast.success('Enquiry sent. The seller can accept it to start a chat.')
-      navigate('/connections?tab=sent')
-    } catch (err) {
-      toast.error(err.message || 'Could not contact the seller')
-    } finally {
-      setAction(null)
-    }
-  }
-
-  const handleExchange = () => {
-    if (!userToken) {
-      toast.info('Please log in to request an exchange')
-      navigate('/login', { state: { from: location.pathname } })
+    // Never fail silently: explain exactly which context is missing.
+    if (!book?.BookID) {
+      const message = 'The book is still loading. Please try again in a moment.'
+      setActionError(message)
+      toast.error(message)
       return
     }
-    setExchangeOpen(true)
-  }
+    if (!book.SellerID) {
+      const message = 'This listing has no owner on record, so a chat cannot be opened.'
+      setActionError(message)
+      toast.error(message)
+      return
+    }
+    if (user?.UserID === book.SellerID) {
+      const message = 'This is your own listing. You cannot start a chat with yourself.'
+      setActionError(message)
+      toast.error(message)
+      return
+    }
+    if (action) return
 
-  const submitExchangeRequest = async (event) => {
-    event.preventDefault()
-    if (!offeredBookId || action === 'exchange') return
-    setAction('exchange')
+    const currentUserId = user?.UserID || ''
+    const ownerId = book.SellerID
+    const bookId = book.BookID
+    const connectionType = intent === 'BUY' ? 'SALE_ENQUIRY' : 'BOOK_EXCHANGE'
+
+    setAction(intent)
     try {
-      await createConnectionRequest({
-        token: userToken,
-        bookId: id,
-        connectionType: 'BOOK_EXCHANGE',
-        offeredBookId,
-        message: exchangeMessage.trim(),
+      console.debug('[BookDetail] Opening book conversation', {
+        currentUserId,
+        ownerId,
+        bookId,
+        connectionType,
       })
+
+      // The backend finds an existing conversation for this user + book and
+      // reuses it, otherwise it creates one and returns its ConnectionID.
+      // ownerId is a confirmation only: the backend reads ownership from the
+      // book row, so a tampered value is rejected.
+      const result = await startBookConversation({
+        token: userToken,
+        bookId,
+        ownerId,
+        connectionType,
+      })
+
+      console.debug('[BookDetail] startBookConversation response', result)
+
+      const connectionId =
+        result?.ConversationID ||
+        result?.ConnectionID ||
+        result?.connectionId ||
+        result?.connection?.ConnectionID
+
+      if (!connectionId) {
+        throw { message: 'The server did not return a conversation ID for this book.' }
+      }
+
+      const draft = draftFor(intent, book.Title)
+      const context = {
+        conversationId: connectionId,
+        conversationID: connectionId,
+        currentUserId: result?.CurrentUserID || currentUserId,
+        ownerId: result?.OwnerID || ownerId,
+        bookId: result?.BookID || bookId,
+        bookTitle: result?.BookTitle || book.Title,
+        bookImage: result?.BookImage || book.ImageURL || '',
+        bookAuthor: result?.BookAuthor || book.Author || '',
+        bookCondition: result?.BookCondition || book.Condition || '',
+        bookListingType: result?.BookListingType || book.ListingType || '',
+        ownerName: book.SellerName || '',
+        connectionType: result?.ConnectionIntent || intent, // BUY | EXCHANGE
+        intent: result?.ConnectionIntent || intent,
+        isNewConversation: result?.IsNew === true,
+      }
+
+      storeChatContext(connectionId, context)
+      try {
+        window.sessionStorage.setItem(`swapshelf:chat-draft:${connectionId}`, draft)
+      } catch {
+        // Session storage can be unavailable in private modes; router state
+        // below still carries the pre-filled message.
+      }
+
       requestNotificationRefresh()
-      toast.success('Exchange request sent. Its status will appear in My Connections.')
-      setExchangeOpen(false)
-      navigate('/connections?tab=sent')
+
+      // Use the project's existing chat route: /messages/:id.
+      navigate(`/messages/${connectionId}`, {
+        state: { ...context, draft },
+      })
     } catch (err) {
-      toast.error(err.message || 'Could not send exchange request')
+      const message = conversationErrorMessage(err)
+      console.error('[BookDetail] Could not open book conversation', {
+        currentUserId,
+        ownerId,
+        bookId,
+        connectionType,
+        message: err?.message,
+        code: err?.code,
+      })
+      setActionError(message)
+      toast.error(message)
     } finally {
       setAction(null)
     }
@@ -270,30 +339,37 @@ const BookDetail = () => {
             <div className="space-y-3">
               {isSell && (
                 <Button
+                  type="button"
                   variant="primary"
                   size="lg"
-                  loading={action === 'sale'}
-                  disabled={action === 'sale'}
-                  onClick={handleSaleEnquiry}
+                  loading={action === 'BUY'}
+                  disabled={!!action}
+                  onClick={() => openConversation('BUY')}
                   className="w-full"
                 >
-                  <ShoppingBag className="w-4 h-4 mr-2" /> CONTACT SELLER
+                  <ShoppingBag className="w-4 h-4 mr-2" /> BUY THIS BOOK
                 </Button>
               )}
               {isExchange && (
-                <>
-                  <Button
-                    variant="secondary"
-                    size="lg"
-                    onClick={handleExchange}
-                    className="w-full"
-                  >
-                    <RefreshCw className="w-4 h-4 mr-2" /> REQUEST EXCHANGE
-                  </Button>
-                  <p className="text-xs text-charcoal/50 text-center leading-relaxed">
-                    If the owner accepts, you can arrange the exchange in private chat.
-                  </p>
-                </>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="lg"
+                  loading={action === 'EXCHANGE'}
+                  disabled={!!action}
+                  onClick={() => openConversation('EXCHANGE')}
+                  className="w-full"
+                >
+                  <RefreshCw className="w-4 h-4 mr-2" /> REQUEST EXCHANGE
+                </Button>
+              )}
+              {actionError && (
+                <p
+                  role="alert"
+                  className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-3"
+                >
+                  {actionError}
+                </p>
               )}
               {!isAvailable && (
                 <Button variant="outline" size="lg" disabled className="w-full">
@@ -306,6 +382,14 @@ const BookDetail = () => {
                 </Button>
               )}
 
+              {(isSell || isExchange) && (
+                <p className="text-xs text-charcoal/50 text-center leading-relaxed">
+                  This opens a private chat with the owner. SwapShelf connects
+                  readers only — payment, delivery, and exchange arrangements
+                  are made directly between you.
+                </p>
+              )}
+
               <Link
                 to={`/report?bookId=${encodeURIComponent(book.BookID)}`}
                 className="block text-center text-xs text-charcoal/40 hover:text-red-600 transition-colors"
@@ -316,34 +400,6 @@ const BookDetail = () => {
           )}
         </div>
       </div>
-
-      {exchangeOpen && (
-        <div className="fixed inset-0 z-[80] bg-charcoal/55 backdrop-blur-sm p-3 sm:p-6 flex items-center justify-center" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setExchangeOpen(false) }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="exchange-modal-title" className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl bg-white shadow-card">
-            <div className="sticky top-0 z-10 flex items-center justify-between bg-white/95 border-b border-charcoal/10 p-5">
-              <div><h2 id="exchange-modal-title" className="font-serif font-bold text-xl text-charcoal">Request exchange</h2><p className="text-sm text-charcoal/55">Choose a book you own to offer.</p></div>
-              <button type="button" onClick={() => setExchangeOpen(false)} aria-label="Close exchange request" className="p-2 rounded-xl hover:bg-cream"><X className="w-5 h-5" /></button>
-            </div>
-            <div className="p-5 sm:p-6 space-y-5">
-              <div className="flex gap-4 rounded-2xl bg-cream p-4">
-                <BookCover imageURL={book.ImageURL} alt={book.Title} className="w-20 h-28 rounded-xl object-cover bg-sage shrink-0" />
-                <div><p className="text-xs uppercase tracking-wide text-forest font-semibold">Requested book</p><h3 className="font-serif font-semibold text-charcoal mt-1">{book.Title}</h3><p className="text-sm text-charcoal/60">by {book.Author}</p><p className="text-xs text-charcoal/50 mt-1">{book.Condition} · {book.Category}</p></div>
-              </div>
-              {loadingMyBooks ? <div className="space-y-3"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div> : offeredBooks.length === 0 ? (
-                <div className="rounded-2xl border border-charcoal/10 p-5 text-center"><p className="font-medium text-charcoal">No eligible books to offer</p><p className="text-sm text-charcoal/55 mt-1">Add an available book listed for Exchange or Sell &amp; Exchange first.</p><Link to="/add-book" onClick={() => setExchangeOpen(false)} className="inline-block mt-3 text-sm font-medium text-forest hover:underline">Add a book</Link></div>
-              ) : (
-                <form onSubmit={submitExchangeRequest} className="space-y-4">
-                  <fieldset className="space-y-2"><legend className="text-sm font-semibold text-charcoal mb-2">Select your offer</legend>
-                    {offeredBooks.map((item) => <label key={item.BookID} className={`flex items-center gap-3 p-3 rounded-2xl border cursor-pointer transition-colors ${offeredBookId === item.BookID ? 'border-forest bg-sage/35' : 'border-charcoal/10 hover:border-forest/40'}`}><input type="radio" name="offeredBook" value={item.BookID} checked={offeredBookId === item.BookID} onChange={(event) => setOfferedBookId(event.target.value)} className="accent-forest" /><BookCover imageURL={item.ImageURL} alt={item.Title} className="w-12 h-16 rounded-lg object-cover bg-sage" /><span className="min-w-0"><span className="block font-medium text-sm text-charcoal truncate">{item.Title}</span><span className="block text-xs text-charcoal/55">{item.Author} · {item.Condition}</span></span></label>)}
-                  </fieldset>
-                  <label className="block text-sm font-medium text-charcoal">Optional message<textarea value={exchangeMessage} onChange={(event) => setExchangeMessage(event.target.value)} maxLength={3000} rows={3} placeholder="Add a note for the book owner" className="mt-1.5 w-full rounded-xl border border-charcoal/10 bg-cream px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-forest" /></label>
-                  <Button type="submit" loading={action === 'exchange'} disabled={!offeredBookId || action === 'exchange'} className="w-full">Send exchange request</Button>
-                </form>
-              )}
-            </div>
-          </section>
-        </div>
-      )}
     </div>
   )
 }

@@ -1,0 +1,8 @@
+# Files that must not be uploaded to the Apps Script project.
+*.md
+deploy.ps1
+appsscript.json.bak
+node_modules/
+# The single-file build is only for manual paste; pushing it next to the
+# modular sources would declare every function twice.
+dist/

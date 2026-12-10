@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Ban, Flag, MessageCircle, Send, ShieldCheck, XCircle } from 'lucide-react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeft, Ban, BookPlus, Flag, MessageCircle, Send, ShieldCheck, X, XCircle } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
-import { blockUser, closeConnection, getMessages, getMyConversations, markMessagesRead, reportConversation, sendMessage } from '../api/endpoints'
+import {
+  blockUser,
+  closeConnection,
+  getMessages,
+  getMyBooks,
+  getMyConversations,
+  markMessagesRead,
+  reportConversation,
+  sendMessage,
+} from '../api/endpoints'
 import { requestNotificationRefresh } from '../contexts/NotificationContext'
 import { toList } from '../utils/normalize'
 import Card from '../components/common/Card'
@@ -19,9 +28,65 @@ const formatDate = (value) => {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
 }
 
+const intentOf = (conversation) => {
+  if (!conversation) return ''
+  if (conversation.ConnectionIntent === 'BUY' || conversation.ConnectionIntent === 'EXCHANGE') {
+    return conversation.ConnectionIntent
+  }
+  if (conversation.ConnectionType === 'BOOK_EXCHANGE') return 'EXCHANGE'
+  if (conversation.ConnectionType === 'SALE_ENQUIRY') return 'BUY'
+  return ''
+}
+
+const intentLabel = (intent) =>
+  intent === 'EXCHANGE' ? 'Exchange enquiry' : intent === 'BUY' ? 'Buying enquiry' : 'Book enquiry'
+
+const chatErrorMessage = (err, fallback) => {
+  const raw = String(err?.message || fallback)
+  if (/unknown action/i.test(raw)) {
+    return 'The chat service is not enabled on the server yet. The Google Apps Script backend must be updated and redeployed.'
+  }
+  return raw
+}
+
+const readChatContext = (connectionId, locationState) => {
+  if (!connectionId) return null
+  const stateContext =
+    locationState?.connectionId === connectionId ||
+    locationState?.conversationId === connectionId
+      ? locationState
+      : null
+  if (stateContext) return stateContext
+  try {
+    const raw = window.sessionStorage.getItem(`swapshelf:chat-context:${connectionId}`)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+const readStoredDraft = (connectionId) => {
+  if (!connectionId) return ''
+  try {
+    return window.sessionStorage.getItem(`swapshelf:chat-draft:${connectionId}`) || ''
+  } catch {
+    return ''
+  }
+}
+
+const clearStoredDraft = (connectionId) => {
+  if (!connectionId) return
+  try {
+    window.sessionStorage.removeItem(`swapshelf:chat-draft:${connectionId}`)
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
 export default function ConnectionChat() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const { user, userToken } = useAuth()
   const toast = Toast()
   const [conversations, setConversations] = useState([])
@@ -36,20 +101,60 @@ export default function ConnectionChat() {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
+  const [offerOpen, setOfferOpen] = useState(false)
+  const [offeredBooks, setOfferedBooks] = useState([])
+  const [offerLoading, setOfferLoading] = useState(false)
+  const [offerError, setOfferError] = useState('')
   const bottom = useRef(null)
   const pollBusy = useRef(false)
   const oldestPage = useRef(1)
+  const draftApplied = useRef(null)
+
+  const navContext = useMemo(
+    () => readChatContext(id, location.state),
+    [id, location.state],
+  )
+
+  // Fallback view of the conversation built from the navigation context passed
+  // by BookDetail, so the chat can render the book immediately.
+  const contextConversation = useMemo(() => {
+    if (!navContext || !id) return null
+    // Only trust the carried context for the user who started the conversation.
+    if (navContext.currentUserId && user?.UserID && navContext.currentUserId !== user.UserID) {
+      return null
+    }
+    const intent = navContext.connectionType || navContext.intent || 'BUY'
+    return {
+      ConnectionID: id,
+      Status: 'ACCEPTED',
+      ConnectionType: intent === 'EXCHANGE' ? 'BOOK_EXCHANGE' : 'SALE_ENQUIRY',
+      ConnectionIntent: intent,
+      BookID: navContext.bookId || '',
+      BookTitle: navContext.bookTitle || '',
+      BookImage: navContext.bookImage || '',
+      BookAuthor: navContext.bookAuthor || '',
+      BookCondition: navContext.bookCondition || '',
+      BookListingType: navContext.bookListingType || '',
+      OtherParticipantName: navContext.ownerName || 'Book owner',
+    }
+  }, [id, navContext, user?.UserID])
 
   const active = conversations.find((conversation) => conversation.ConnectionID === id) || null
+  const displayed = active || contextConversation
   const unreadTotal = useMemo(() => conversations.reduce((sum, c) => sum + (Number(c.UnreadCount) || 0), 0), [conversations])
   const shownMessages = useMemo(() => [...olderMessages, ...messages], [olderMessages, messages])
+  const viewIntent = intentOf(displayed)
+  const isExchangeChat = viewIntent === 'EXCHANGE'
+  const listingType = displayed?.BookListingType || ''
+  const bookPrice = Number(displayed?.BookPrice) || 0
+  const isSaleListing = /sell/i.test(String(listingType))
 
   const refreshConversations = useCallback(async () => {
     try {
       const result = await getMyConversations(userToken)
       setConversations(toList(result, ['conversations']))
       setConversationError('')
-    } catch (err) { setConversationError(err.message || 'Could not load conversations') }
+    } catch (err) { setConversationError(chatErrorMessage(err, 'Could not load conversations')) }
     finally { setConversationLoading(false) }
   }, [userToken])
 
@@ -65,7 +170,7 @@ export default function ConnectionChat() {
         await markMessagesRead({ token: userToken, connectionId: id })
         refreshConversations()
       }
-    } catch (err) { setChatError(err.message || 'This chat is unavailable') }
+    } catch (err) { setChatError(chatErrorMessage(err, 'This chat is unavailable')) }
     finally { setChatLoading(false) }
   }, [id, userToken, user?.UserID, refreshConversations])
 
@@ -80,7 +185,9 @@ export default function ConnectionChat() {
     setMessages([])
     setOlderMessages([])
     oldestPage.current = 1
+    draftApplied.current = null
     setHasOlder(false)
+    setText('')
     refreshMessages()
   }, [id, refreshMessages])
 
@@ -95,6 +202,27 @@ export default function ConnectionChat() {
     const timer = window.setInterval(poll, 10000)
     return () => { window.clearInterval(timer); pollBusy.current = false }
   }, [id, refreshConversations, refreshMessages])
+
+  // Apply the message that BookDetail prepared for this conversation. The
+  // composer is only pre-filled — the user can edit it or send it as-is.
+  useEffect(() => {
+    if (!id || draftApplied.current === id) return
+    const stored = readStoredDraft(id)
+    const stateDraft =
+      location.state?.connectionId === id || location.state?.conversationId === id
+        ? location.state?.draft
+        : ''
+    const draft = stored || stateDraft
+    if (!draft) return
+    setText((current) => current || draft)
+    draftApplied.current = id
+    clearStoredDraft(id)
+    // Drop the carried router state so returning to this thread later does not
+    // re-insert an already-sent draft.
+    if (!stored && stateDraft) {
+      navigate(location.pathname, { replace: true })
+    }
+  }, [id, location.state, location.pathname, navigate])
 
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [shownMessages.length])
 
@@ -115,7 +243,7 @@ export default function ConnectionChat() {
   const submit = async (event) => {
     event.preventDefault()
     const messageText = text.trim()
-    if (!messageText || sending || !active || active.Status !== 'ACCEPTED') return
+    if (!messageText || sending || !displayed || displayed.Status !== 'ACCEPTED') return
     setSending(true)
     try {
       await sendMessage({ token: userToken, connectionId: id, messageText })
@@ -126,8 +254,40 @@ export default function ConnectionChat() {
     finally { setSending(false) }
   }
 
+  const openOfferPicker = async () => {
+    if (!displayed || !isExchangeChat) return
+    setOfferOpen(true)
+    setOfferError('')
+    setOfferLoading(true)
+    try {
+      const result = await getMyBooks(userToken)
+      const list = toList(result, ['books']).filter((book) =>
+        book.Status === 'Available' &&
+        !book.ReservedExchangeID &&
+        book.BookID !== displayed.BookID,
+      )
+      setOfferedBooks(list)
+    } catch (err) {
+      setOfferError(err.message || 'Could not load your books')
+    } finally {
+      setOfferLoading(false)
+    }
+  }
+
+  const shareOfferedBook = (book) => {
+    const price = Number(book.Price) || 0
+    const details = [
+      book.Condition,
+      book.ListingType,
+      /sell/i.test(String(book.ListingType || '')) ? `₹${price}` : '',
+    ].filter(Boolean).join(' · ')
+    const message = `I'd like to offer my book "${book.Title}" by ${book.Author}${details ? ` (${details})` : ''} for the exchange. Would that work for you?`
+    setText((current) => (current.trim() ? `${current.trim()}\n\n${message}` : message))
+    setOfferOpen(false)
+  }
+
   const moderate = async (action) => {
-    if (!active || actionBusy) return
+    if (!displayed || actionBusy) return
     if (action === 'report') {
       const reason = window.prompt('Why are you reporting this conversation?')
       if (!reason?.trim()) return
@@ -158,27 +318,28 @@ export default function ConnectionChat() {
   }
 
   const conversationList = <div className="h-full min-h-0 flex flex-col">
-    <div className="p-4 border-b border-charcoal/10"><div className="flex items-center justify-between"><h1 className="font-serif font-bold text-xl text-charcoal">Messages</h1>{unreadTotal > 0 && <span className="rounded-full bg-forest text-white text-xs px-2 py-1">{unreadTotal} unread</span>}</div><p className="text-xs text-charcoal/50 mt-1">Private chats for accepted connections</p></div>
+    <div className="p-4 border-b border-charcoal/10"><div className="flex items-center justify-between"><h1 className="font-serif font-bold text-xl text-charcoal">Messages</h1>{unreadTotal > 0 && <span className="rounded-full bg-forest text-white text-xs px-2 py-1">{unreadTotal} unread</span>}</div><p className="text-xs text-charcoal/50 mt-1">Private conversations with book owners and readers</p></div>
     <div className="flex-1 overflow-y-auto p-2">
       {conversationLoading ? <div className="space-y-2 p-2"><div className="h-20 rounded-xl bg-sage/60 animate-pulse" /><div className="h-20 rounded-xl bg-sage/60 animate-pulse" /></div>
         : conversationError ? <div className="p-4"><p className="text-sm text-red-700">{conversationError}</p><Button size="sm" variant="outline" className="mt-3" onClick={refreshConversations}>Retry</Button></div>
           : conversations.length ? conversations.map((conversation) => <Link key={conversation.ConnectionID} to={`/messages/${conversation.ConnectionID}`} className={`flex gap-3 p-3 rounded-2xl mb-1 hover:bg-cream ${id === conversation.ConnectionID ? 'bg-sage/50' : ''}`}>
             <BookCover imageURL={conversation.BookImage} alt={conversation.BookTitle} className="w-12 h-16 rounded-lg object-cover bg-sage shrink-0" />
-            <span className="min-w-0 flex-1"><span className="flex justify-between gap-2"><span className="font-medium text-sm truncate text-charcoal">{conversation.OtherParticipantName}</span>{Number(conversation.UnreadCount) > 0 && <span className="min-w-5 h-5 rounded-full bg-forest text-white text-[10px] flex items-center justify-center px-1">{conversation.UnreadCount}</span>}</span><span className="block text-xs text-forest truncate mt-0.5">{conversation.BookTitle}</span><span className="block text-xs text-charcoal/50 truncate mt-1">{conversation.LastMessage || 'Connection accepted'}</span><span className="block text-[10px] text-charcoal/40 mt-1">{formatDate(conversation.LastMessageTimestamp)}</span></span>
-          </Link>) : <div className="text-center p-8"><MessageCircle className="w-8 h-8 text-forest/35 mx-auto mb-2" /><p className="text-sm font-medium text-charcoal">No active chats yet</p><p className="text-xs text-charcoal/50 mt-1">An owner must accept a request before chat opens.</p></div>}
+            <span className="min-w-0 flex-1"><span className="flex justify-between gap-2"><span className="font-medium text-sm truncate text-charcoal">{conversation.OtherParticipantName}</span>{Number(conversation.UnreadCount) > 0 && <span className="min-w-5 h-5 rounded-full bg-forest text-white text-[10px] flex items-center justify-center px-1">{conversation.UnreadCount}</span>}</span><span className="block text-xs text-forest truncate mt-0.5">{conversation.BookTitle}</span><span className="block text-[10px] font-medium text-charcoal/55 truncate mt-0.5">{intentLabel(intentOf(conversation))}{conversation.BookListingType ? ` · ${conversation.BookListingType}` : ''}</span><span className="block text-xs text-charcoal/50 truncate mt-1">{conversation.LastMessage || 'Conversation started'}</span><span className="block text-[10px] text-charcoal/40 mt-1">{formatDate(conversation.LastMessageTimestamp)}</span></span>
+          </Link>) : <div className="text-center p-8"><MessageCircle className="w-8 h-8 text-forest/35 mx-auto mb-2" /><p className="text-sm font-medium text-charcoal">No conversations yet</p><p className="text-xs text-charcoal/50 mt-1">Open a book and choose Buy This Book or Request Exchange to start chatting.</p></div>}
     </div>
   </div>
 
   const chatPane = <div className="h-full min-h-0 flex flex-col">
-    {!id ? <div className="hidden md:flex flex-1 items-center justify-center text-center p-8"><div><MessageCircle className="w-12 h-12 text-forest/25 mx-auto mb-3" /><h2 className="font-serif font-semibold text-lg text-charcoal">Choose a conversation</h2><p className="text-sm text-charcoal/50 mt-1">Your accepted connections appear in the list.</p></div></div>
+    {!id ? <div className="hidden md:flex flex-1 items-center justify-center text-center p-8"><div><MessageCircle className="w-12 h-12 text-forest/25 mx-auto mb-3" /><h2 className="font-serif font-semibold text-lg text-charcoal">Choose a conversation</h2><p className="text-sm text-charcoal/50 mt-1">Your book conversations appear in the list.</p></div></div>
       : chatError ? <div className="m-auto p-6 text-center"><p className="text-sm text-red-700">{chatError}</p><Link to="/messages" className="inline-block mt-3 text-sm text-forest hover:underline">Back to messages</Link></div>
-        : !active && !conversationLoading ? <div className="m-auto p-6 text-center"><p className="font-medium text-charcoal">Conversation not found</p><p className="text-sm text-charcoal/55 mt-1">Only accepted connections can open chat.</p><Link to="/messages" className="inline-block mt-3 text-sm text-forest hover:underline">Back to messages</Link></div>
+        : !displayed && !conversationLoading ? <div className="m-auto p-6 text-center"><p className="font-medium text-charcoal">Conversation not found</p><p className="text-sm text-charcoal/55 mt-1">Only the two participants can open this conversation.</p><Link to="/messages" className="inline-block mt-3 text-sm text-forest hover:underline">Back to messages</Link></div>
           : <>
             <header className="flex items-center gap-3 p-3 sm:p-4 border-b border-charcoal/10 bg-white">
               <Link to="/messages" className="md:hidden p-2 rounded-xl hover:bg-cream" aria-label="Back to conversations"><ArrowLeft className="w-5 h-5" /></Link>
-              <BookCover imageURL={active?.BookImage} alt={active?.BookTitle} className="w-10 h-14 rounded-lg object-cover bg-sage shrink-0" />
-              <div className="min-w-0 flex-1"><h2 className="font-serif font-semibold text-charcoal truncate">{active?.OtherParticipantName || 'Loading conversation'}</h2><p className="text-xs text-charcoal/55 truncate">{active?.BookTitle} · {active?.ConnectionType?.replace('_', ' ')}</p><p className="text-[10px] text-forest mt-0.5">{active?.Status || 'ACCEPTED'}</p></div>
+              <BookCover imageURL={displayed?.BookImage} alt={displayed?.BookTitle} className="w-10 h-14 rounded-lg object-cover bg-sage shrink-0" />
+              <div className="min-w-0 flex-1"><h2 className="font-serif font-semibold text-charcoal truncate">{displayed?.OtherParticipantName || 'Loading conversation'}</h2><p className="text-xs text-charcoal/55 truncate">{displayed?.BookTitle}</p><p className="text-[10px] text-forest mt-0.5">{intentLabel(viewIntent)}{listingType ? ` · ${listingType}` : ''}{isSaleListing && bookPrice > 0 ? ` · ₹${bookPrice}` : ''}</p></div>
               <div className="flex items-center gap-1">
+                {isExchangeChat && <button type="button" title="Offer one of my books" disabled={actionBusy} onClick={openOfferPicker} className="p-2 rounded-lg text-charcoal/55 hover:text-forest hover:bg-cream disabled:opacity-40"><BookPlus className="w-4 h-4" /></button>}
                 <button type="button" title="Report conversation" disabled={actionBusy} onClick={() => moderate('report')} className="p-2 rounded-lg text-charcoal/55 hover:text-red-600 hover:bg-cream disabled:opacity-40"><Flag className="w-4 h-4" /></button>
                 <button type="button" title="Block user" disabled={actionBusy} onClick={() => moderate('block')} className="p-2 rounded-lg text-charcoal/55 hover:text-red-600 hover:bg-cream disabled:opacity-40"><Ban className="w-4 h-4" /></button>
                 <button type="button" title="Close conversation" disabled={actionBusy} onClick={() => moderate('close')} className="p-2 rounded-lg text-charcoal/55 hover:text-charcoal hover:bg-cream disabled:opacity-40"><XCircle className="w-4 h-4" /></button>
@@ -186,15 +347,31 @@ export default function ConnectionChat() {
             </header>
             <div className="flex items-center gap-2 px-4 py-2 bg-sage/25 text-[11px] text-charcoal/60"><ShieldCheck className="w-3.5 h-3.5 text-forest shrink-0" />SwapShelf does not arrange transactions. Avoid sharing passwords, financial details, or sensitive personal information.</div>
             <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 space-y-3 bg-cream/55">
+              {displayed && <div className="rounded-2xl border border-charcoal/10 bg-white p-3 sm:p-4 shadow-sm">
+                <div className="flex gap-3">
+                  <BookCover imageURL={displayed.BookImage} alt={displayed.BookTitle} className="w-16 h-24 rounded-xl object-cover bg-sage shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${isExchangeChat ? 'bg-orange/20 text-charcoal' : 'bg-forest/10 text-forest'}`}>{intentLabel(viewIntent)}</span>
+                    <h3 className="font-serif font-semibold text-charcoal mt-1 truncate">{displayed.BookTitle}</h3>
+                    <p className="text-xs text-charcoal/55">by {displayed.BookAuthor || 'Unknown author'}</p>
+                    <p className="text-xs text-charcoal/50 mt-1">{listingType || 'Listing type not set'}{displayed.BookCondition ? ` · ${displayed.BookCondition}` : ''}{isSaleListing && bookPrice > 0 ? ` · ₹${bookPrice}` : ''}</p>
+                    <p className="text-[11px] text-charcoal/45 mt-1">{isExchangeChat ? 'You are discussing an exchange. You can optionally share one of your books below.' : 'You are discussing a purchase directly with the owner.'}</p>
+                  </div>
+                </div>
+              </div>}
               {hasOlder && <div className="text-center"><Button variant="outline" size="sm" loading={loadingOlder} disabled={loadingOlder} onClick={loadOlder}>Load earlier messages</Button></div>}
               {chatLoading ? <div className="space-y-3"><div className="h-14 w-2/3 rounded-2xl bg-sage/60 animate-pulse" /><div className="h-14 w-1/2 ml-auto rounded-2xl bg-sage/60 animate-pulse" /></div>
                 : shownMessages.length ? shownMessages.map((message) => {
                   const own = message.SenderID === user?.UserID
-                  return <div key={message.MessageID} className={`flex ${own ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[88%] sm:max-w-[75%] rounded-2xl px-4 py-2.5 shadow-sm ${own ? 'bg-forest text-white rounded-br-md' : 'bg-white text-charcoal border border-charcoal/10 rounded-bl-md'}`}><p className="text-sm whitespace-pre-wrap break-words">{message.MessageText}</p><div className="flex items-center justify-end gap-1 mt-1 text-[10px] opacity-65"><span>{formatDate(message.CreatedAt)}</span>{own && <span>{message.IsRead ? '· Read' : '· Sent'}</span>}</div></div></div>
-                }) : <div className="text-center text-sm text-charcoal/45 py-16">Start the conversation.</div>}
+                  return <div key={message.MessageID} className={`flex ${own ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[88%] sm:max-w-[75%] rounded-2xl px-4 py-2.5 shadow-sm ${own ? 'bg-forest text-white rounded-br-md' : 'bg-white text-charcoal border border-charcoal/10 rounded-bl-md'}`}><p className="text-sm whitespace-pre-wrap break-words">{message.Message || message.MessageText}</p><div className="flex items-center justify-end gap-1 mt-1 text-[10px] opacity-65"><span>{formatDate(message.CreatedAt)}</span>{own && <span>{message.IsRead ? '· Read' : '· Sent'}</span>}</div></div></div>
+                }) : <div className="text-center text-sm text-charcoal/45 py-10">Start the conversation.</div>}
               <div ref={bottom} />
             </div>
-            <form onSubmit={submit} className="p-3 sm:p-4 border-t border-charcoal/10 bg-white flex items-end gap-2"><label className="flex-1 text-xs text-charcoal/55">Message<textarea value={text} onChange={(event) => setText(event.target.value)} maxLength={3000} rows={2} placeholder="Write a message…" className="mt-1 w-full resize-none rounded-xl border border-charcoal/10 bg-cream px-3 py-2.5 text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-forest" /></label><Button type="submit" disabled={!text.trim() || sending || !active || active.Status !== 'ACCEPTED'} loading={sending} aria-label="Send message"><Send className="w-4 h-4" /></Button></form>
+            <form onSubmit={submit} className="p-3 sm:p-4 border-t border-charcoal/10 bg-white flex items-end gap-2">
+              <label className="flex-1 text-xs text-charcoal/55">Message<textarea value={text} onChange={(event) => setText(event.target.value)} maxLength={3000} rows={2} placeholder="Write a message…" className="mt-1 w-full resize-none rounded-xl border border-charcoal/10 bg-cream px-3 py-2.5 text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-forest" /></label>
+              {isExchangeChat && <Button type="button" variant="outline" onClick={openOfferPicker} aria-label="Choose one of my books to offer" className="shrink-0" title="Offer one of my books"><BookPlus className="w-4 h-4" /></Button>}
+              <Button type="submit" disabled={!text.trim() || sending || !displayed || displayed.Status !== 'ACCEPTED'} loading={sending} aria-label="Send message"><Send className="w-4 h-4" /></Button>
+            </form>
           </>}
   </div>
 
@@ -203,6 +380,27 @@ export default function ConnectionChat() {
       <aside className={`${id ? 'hidden md:flex' : 'flex'} min-h-0 flex-col border-r border-charcoal/10`}>{conversationList}</aside>
       <section className={`${id ? 'flex' : 'hidden md:flex'} min-h-0 flex-col`}>{chatPane}</section>
     </Card>
-    <Link to="/connections" className="inline-block mt-3 text-xs text-charcoal/45 hover:text-forest">Manage requests in My Connections</Link>
+    <Link to="/connections" className="inline-block mt-3 text-xs text-charcoal/45 hover:text-forest">Manage connections and requests</Link>
+
+    {offerOpen && (
+      <div className="fixed inset-0 z-[80] bg-charcoal/55 backdrop-blur-sm p-3 sm:p-6 flex items-center justify-center" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOfferOpen(false) }}>
+        <section role="dialog" aria-modal="true" aria-labelledby="offer-book-title" className="w-full max-w-xl max-h-[88vh] overflow-y-auto rounded-3xl bg-white shadow-card">
+          <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-white/95 border-b border-charcoal/10 p-5">
+            <div><h2 id="offer-book-title" className="font-serif font-bold text-xl text-charcoal">Offer one of your books</h2><p className="text-sm text-charcoal/55">Pick a book to add it to your message. You can edit before sending.</p></div>
+            <button type="button" onClick={() => setOfferOpen(false)} aria-label="Close book offer" className="p-2 rounded-xl hover:bg-cream"><X className="w-5 h-5" /></button>
+          </div>
+          <div className="p-5 space-y-3">
+            {offerLoading ? <div className="space-y-3"><div className="h-20 rounded-2xl bg-sage/60 animate-pulse" /><div className="h-20 rounded-2xl bg-sage/60 animate-pulse" /></div>
+              : offerError ? <div className="rounded-2xl border border-red-200 bg-red-50 p-4"><p className="text-sm text-red-700">{offerError}</p><Button size="sm" variant="outline" className="mt-3" onClick={openOfferPicker}>Try again</Button></div>
+                : offeredBooks.length ? offeredBooks.map((book) => (
+                  <button key={book.BookID} type="button" onClick={() => shareOfferedBook(book)} className="w-full flex items-center gap-3 p-3 rounded-2xl border border-charcoal/10 text-left hover:border-forest/40 hover:bg-cream transition-colors">
+                    <BookCover imageURL={book.ImageURL} alt={book.Title} className="w-12 h-16 rounded-lg object-cover bg-sage shrink-0" />
+                    <span className="min-w-0 flex-1"><span className="block font-medium text-sm text-charcoal truncate">{book.Title}</span><span className="block text-xs text-charcoal/55 truncate">{book.Author} · {book.Condition} · {book.ListingType}</span></span>
+                  </button>
+                )) : <div className="rounded-2xl border border-charcoal/10 p-5 text-center"><p className="font-medium text-charcoal">No available books to offer</p><p className="text-sm text-charcoal/55 mt-1">Add a book to your shelf first, then share it here.</p><Link to="/add-book" className="inline-block mt-3 text-sm font-medium text-forest hover:underline">Add a book</Link></div>}
+          </div>
+        </section>
+      </div>
+    )}
   </div>
 }
