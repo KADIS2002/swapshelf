@@ -122,6 +122,8 @@ export default function ConnectionChat() {
       BookCondition: navContext.bookCondition || '',
       BookListingType: navContext.bookListingType || '',
       BookStatus: navContext.bookStatus || '',
+      DealID: navContext.DealID || navContext.dealId || '',
+      DealStatus: navContext.DealStatus || navContext.dealStatus || '',
       OtherParticipantName: navContext.ownerName || 'Book owner',
     }
   }, [id, navContext, user?.UserID])
@@ -135,7 +137,9 @@ export default function ConnectionChat() {
   const listingType = displayed?.BookListingType || ''
   const bookPrice = Number(displayed?.BookPrice) || 0
   const isSaleListing = /sell/i.test(String(listingType))
-  const ownerConfirmedDeal = ['OWNER_CONFIRMED', 'ACCEPTED'].includes(displayed?.DealStatus)
+  const ownerConfirmedDeal = ['OWNER_CONFIRMED', 'ACCEPTED', 'WAITING_FOR_OTHER_USER'].includes(displayed?.DealStatus)
+  const isDealConversation = ['BUY', 'EXCHANGE'].includes(viewIntent)
+  const canMessage = !isDealConversation || (!displayed?.DealID && !displayed?.DealStatus) || displayed?.OwnerResponse === 'YES' || ownerConfirmedDeal
 
   const refreshConversations = useCallback(async () => {
     try {
@@ -209,7 +213,7 @@ export default function ConnectionChat() {
   const submit = async (event) => {
     event.preventDefault()
     const messageText = text.trim()
-    if (!messageText || sending || !displayed || displayed.Status !== 'ACCEPTED') return
+    if (!messageText || sending || !displayed || displayed.Status !== 'ACCEPTED' || !canMessage) return
     setSending(true)
     try {
       await sendMessage({ token: userToken, connectionId: id, messageText })
@@ -335,29 +339,28 @@ export default function ConnectionChat() {
                     <h3 className="font-serif font-semibold text-charcoal mt-1 truncate">{displayed.BookTitle}</h3>
                     <p className="text-xs text-charcoal/55">by {displayed.BookAuthor || 'Unknown author'}</p>
                     <p className="text-xs text-charcoal/50 mt-1">{listingType || 'Listing type not set'}{displayed.BookCondition ? ` · ${displayed.BookCondition}` : ''}{isSaleListing && bookPrice > 0 ? ` · ₹${bookPrice}` : ''}</p>
-                    <p className="text-[11px] text-charcoal/45 mt-1">{isExchangeChat ? 'You are discussing an exchange. You can optionally share one of your books below.' : 'You are discussing a purchase directly with the owner.'}</p>
+                    <p className="text-[11px] text-charcoal/45 mt-1">{isExchangeChat ? 'You are discussing an exchange offer.' : 'You are discussing a purchase directly with the owner.'}</p>
                   </div>
                 </div>
                 {displayed.DealStatus && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-charcoal/10 pt-3">
-                  <div><p className="text-sm text-charcoal"><span className="font-medium">Deal:</span> {displayed.DealStatus === 'PENDING' ? 'Awaiting owner availability confirmation' : ownerConfirmedDeal ? 'Owner confirmed · book reserved' : displayed.DealStatus === 'UNAVAILABLE' ? 'Book unavailable' : displayed.DealStatus === 'AWAITING_BUYER_CONFIRMATION' ? 'Awaiting buyer confirmation' : displayed.DealStatus === 'CONFIRMED' ? 'Buyer confirmed completion' : displayed.DealStatus === 'DISPUTED' ? 'Buyer reported an issue' : displayed.DealStatus === 'COMPLETED_SOLD' ? 'Completed · sold' : displayed.DealStatus === 'COMPLETED_EXCHANGED' ? 'Completed · exchanged' : displayed.DealStatus === 'RELEASED' ? 'Reservation released' : 'Unavailable'}</p>{displayed.DealFollowUpStatus === 'URGENT_UPDATE_REQUIRED' && <p className="text-xs font-medium text-red-700 mt-1">Urgent: please update this deal status.</p>}</div>
-                  {ownerConfirmedDeal && displayed.OwnerID === user?.UserID && <div className="flex flex-wrap gap-2"><Button size="sm" disabled={actionBusy} onClick={() => submitDeal('SOLD')}>Mark sold</Button><Button size="sm" variant="outline" disabled={actionBusy} onClick={() => submitDeal('EXCHANGED')}>Mark exchanged</Button><Button size="sm" variant="outline" disabled={actionBusy} onClick={() => submitDeal('RELEASE')}>Release reservation</Button></div>}
+                  <div><p className="text-sm text-charcoal"><span className="font-medium">Deal:</span> {displayed.DealStatus === 'PENDING' ? 'Awaiting Owner Response' : displayed.DealStatus === 'WAITING_FOR_OTHER_USER' ? 'Waiting for Other User' : ownerConfirmedDeal ? 'Accepted · book reserved' : displayed.DealStatus === 'DECLINED' ? 'Declined · book remains available' : displayed.DealStatus === 'UNAVAILABLE' ? 'Book unavailable' : displayed.DealStatus === 'AWAITING_BUYER_CONFIRMATION' ? 'Awaiting buyer confirmation' : displayed.DealStatus === 'CONFIRMED' ? 'Buyer confirmed completion' : displayed.DealStatus === 'DISPUTED' ? 'Buyer reported an issue' : displayed.DealStatus === 'COMPLETED_SOLD' ? 'Completed · sold' : displayed.DealStatus === 'COMPLETED_EXCHANGED' ? 'Completed · exchanged' : displayed.DealStatus === 'RELEASED' ? 'Reservation released' : 'Unavailable'}</p>{displayed.DealFollowUpStatus === 'URGENT_UPDATE_REQUIRED' && <p className="text-xs font-medium text-red-700 mt-1">Urgent: please update this deal status.</p>}</div>
+                  {ownerConfirmedDeal && displayed.OwnerID === user?.UserID && !isExchangeChat && <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={actionBusy} onClick={() => submitDeal('RELEASE')}>Make Available Again</Button></div>}
                 </div>}
               </div>}
-              {displayed && (displayed.DealID || displayed.RequesterID === user?.UserID) && <div className="rounded-2xl border border-forest/20 bg-white p-4 shadow-sm">
+              {isExchangeChat && displayed?.OfferedBookTitle && <div className="rounded-2xl border border-orange/30 bg-white p-3 sm:p-4 shadow-sm"><p className="text-[10px] font-semibold uppercase tracking-wide text-charcoal/55 mb-2">Requester&apos;s exchange offer</p><div className="flex gap-3"><BookCover imageURL={displayed.OfferedBookImage} alt={displayed.OfferedBookTitle} className="w-14 h-20 rounded-lg object-cover bg-sage shrink-0" /><div className="min-w-0"><p className="font-medium text-sm text-charcoal">{displayed.OfferedBookTitle}</p><p className="text-xs text-charcoal/55">by {displayed.OfferedBookAuthor || 'Unknown author'} · {displayed.OfferedBookCondition || 'Condition not set'}</p>{displayed.OfferDescription && <p className="text-xs text-charcoal/70 mt-2 whitespace-pre-wrap">{displayed.OfferDescription}</p>}</div></div></div>}
+              {displayed && displayed.RequesterID === user?.UserID && <div className="rounded-2xl border border-forest/20 bg-white p-4 shadow-sm">
                 <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-forest"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System</div>
-                <p className="mt-2 text-sm text-charcoal">I&apos;m interested in this book! I would like to buy or exchange this book. Please confirm whether it is still available.</p>
-                {displayed.RequesterID === user?.UserID && !displayed.DealID && displayed.Status === 'ACCEPTED' && displayed.BookStatus === 'Available' && <div className="mt-3"><Button size="sm" disabled={actionBusy} onClick={() => submitDeal('INITIATE')}>I&apos;m Interested · Start Deal</Button></div>}
-                {displayed.RequesterID === user?.UserID && !displayed.DealID && displayed.BookStatus && displayed.BookStatus !== 'Available' && <p className="mt-2 text-xs text-charcoal/55">This listing is currently unavailable.</p>}
+                <p className="mt-2 text-sm text-charcoal">I&apos;m interested, start deal.</p>
               </div>}
               {displayed?.DealStatus === 'PENDING' && (displayed.OwnerID === user?.UserID
                 ? <div className="rounded-2xl border border-orange/40 bg-orange/10 p-4 shadow-sm">
                     <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-charcoal"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System · Owner confirmation</div>
-                    <p className="mt-2 text-sm text-charcoal">A user is interested in your book! Is this book still available for sale or exchange?</p>
-                    <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" disabled={actionBusy} onClick={() => submitDeal('YES')}>Yes, Available</Button><Button size="sm" variant="outline" disabled={actionBusy} onClick={() => submitDeal('NO')}>No, Unavailable</Button></div>
+                    <p className="mt-2 text-sm text-charcoal">{isExchangeChat ? 'Would you like to accept this book exchange offer?' : 'Is this book available for purchase?'}</p>
+                    <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" disabled={actionBusy} onClick={() => submitDeal('YES')}>YES</Button><Button size="sm" variant="outline" disabled={actionBusy} onClick={() => submitDeal('NO')}>NO</Button></div>
                   </div>
                 : <div className="rounded-2xl border border-orange/30 bg-white p-4 shadow-sm"><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-charcoal/60"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System</div><p className="mt-2 text-sm text-charcoal">Your deal request has been sent. Waiting for the owner to confirm availability.</p></div>)}
-              {displayed?.OwnerResponse === 'YES' && <div className="rounded-2xl border border-forest/20 bg-forest/5 p-4 shadow-sm"><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-forest"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System · Owner confirmed</div><p className="mt-2 text-sm text-charcoal">Good news! The owner has confirmed that this book is available. It has now been reserved for you. You can discuss the payment, delivery or exchange arrangements directly with the owner.</p>{displayed.ReservationDate && <p className="mt-2 text-[10px] text-charcoal/45">Confirmed {formatDate(displayed.OwnerResponseAt || displayed.ReservationDate)}</p>}</div>}
-              {displayed?.OwnerResponse === 'NO' && <div className="rounded-2xl border border-red-200 bg-red-50 p-4 shadow-sm"><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-red-700"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System · Listing unavailable</div><p className="mt-2 text-sm text-charcoal">Sorry! The owner has confirmed that this book is currently unavailable.</p></div>}
+              {displayed?.OwnerResponse === 'YES' && <div className="rounded-2xl border border-forest/20 bg-forest/5 p-4 shadow-sm"><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-forest"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System · Accepted</div><p className="mt-2 text-sm text-charcoal">{isExchangeChat ? 'The owner accepted the exchange offer. Both books are reserved. You can now message each other.' : 'The owner accepted your purchase request. The book is reserved. You can now message each other.'}</p>{displayed.ReservationDate && <p className="mt-2 text-[10px] text-charcoal/45">Accepted {formatDate(displayed.OwnerResponseAt || displayed.ReservationDate)}</p>}</div>}
+              {displayed?.OwnerResponse === 'NO' && <div className="rounded-2xl border border-red-200 bg-red-50 p-4 shadow-sm"><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-red-700"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System · Declined</div><p className="mt-2 text-sm text-charcoal">The owner declined this {isExchangeChat ? 'exchange offer' : 'purchase request'}. The book remains available and messaging is disabled for this deal.</p></div>}
               {displayed?.OwnerResponse === 'UNAVAILABLE' && <div className="rounded-2xl border border-charcoal/15 bg-white p-4 shadow-sm"><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-charcoal/60"><LockKeyhole className="w-3.5 h-3.5" />SwapShelf System</div><p className="mt-2 text-sm text-charcoal">This book is no longer available because another deal was confirmed.</p></div>}
               {hasOlder && <div className="text-center"><Button variant="outline" size="sm" loading={loadingOlder} disabled={loadingOlder} onClick={loadOlder}>Load earlier messages</Button></div>}
               {chatLoading ? <div className="space-y-3"><div className="h-14 w-2/3 rounded-2xl bg-sage/60 animate-pulse" /><div className="h-14 w-1/2 ml-auto rounded-2xl bg-sage/60 animate-pulse" /></div>
@@ -367,11 +370,11 @@ export default function ConnectionChat() {
                 }) : <div className="text-center text-sm text-charcoal/45 py-10">Start the conversation.</div>}
               <div ref={bottom} />
             </div>
-            <form onSubmit={submit} className="p-3 sm:p-4 border-t border-charcoal/10 bg-white flex items-end gap-2">
+            {canMessage ? <form onSubmit={submit} className="p-3 sm:p-4 border-t border-charcoal/10 bg-white flex items-end gap-2">
               <label className="flex-1 text-xs text-charcoal/55">Message<textarea value={text} onChange={(event) => setText(event.target.value)} maxLength={3000} rows={2} placeholder="Write a message…" className="mt-1 w-full resize-none rounded-xl border border-charcoal/10 bg-cream px-3 py-2.5 text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-forest" /></label>
               {isExchangeChat && <Button type="button" variant="outline" onClick={openOfferPicker} aria-label="Choose one of my books to offer" className="shrink-0" title="Offer one of my books"><BookPlus className="w-4 h-4" /></Button>}
               <Button type="submit" disabled={!text.trim() || sending || !displayed || displayed.Status !== 'ACCEPTED'} loading={sending} aria-label="Send message"><Send className="w-4 h-4" /></Button>
-            </form>
+            </form> : <div className="p-3 sm:p-4 border-t border-charcoal/10 bg-white text-center text-sm text-charcoal/60">{displayed?.DealStatus === 'PENDING' ? 'Awaiting Owner Response. Your request is waiting for the owner.' : displayed?.DealStatus === 'DECLINED' || displayed?.DealStatus === 'UNAVAILABLE' ? 'This deal is closed. Messaging is disabled.' : 'Start a deal request to message the owner.'}</div>}
           </>}
   </div>
 

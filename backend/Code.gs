@@ -19,7 +19,7 @@
 /* ───────────────────────────── CONFIG ───────────────────────────── */
 
 var CONFIG = {
-  VERSION: '3.3.0',
+  VERSION: '3.4.0',
   TOKEN_TTL_SECONDS: 7 * 24 * 60 * 60,
   HASH_ITERATIONS: 500,
   MAX_LOGIN_ATTEMPTS: 5,
@@ -62,7 +62,7 @@ var HEADERS = {
     'RequesterConfirmed', 'OwnerConfirmed', 'RequesterConfirmedAt', 'OwnerConfirmedAt',
     'CompletedAt', 'UpdatedAt', 'DisputeStatus'
   ],
-  CONNECTIONS: ['ConnectionID', 'RequesterID', 'OwnerID', 'BookID', 'OfferedBookID', 'ConnectionType', 'InitialMessage', 'Status', 'CreatedAt', 'UpdatedAt', 'AcceptedAt', 'RejectedAt', 'ClosedAt', 'DealID', 'DealBookID', 'DealOwnerID', 'InterestedUserID', 'DealInitiatedAt', 'ReservationDate', 'DealStatus', 'OwnerResponse', 'OwnerResponseAt', 'DealFollowUpStatus', 'FollowUpDate', 'DealCompletedAt', 'DealOutcome', 'BuyerConfirmationRequestedAt', 'BuyerConfirmedAt', 'BuyerIssueReportedAt', 'BuyerIssueDetails', 'BuyerConfirmationReminderSentAt', 'AdminReviewStatus', 'AdminReviewNotes', 'AdminReviewedAt', 'AdminReviewedByID'],
+  CONNECTIONS: ['ConnectionID', 'RequesterID', 'OwnerID', 'BookID', 'OfferedBookID', 'ConnectionType', 'InitialMessage', 'Status', 'CreatedAt', 'UpdatedAt', 'AcceptedAt', 'RejectedAt', 'ClosedAt', 'DealID', 'DealBookID', 'DealOwnerID', 'InterestedUserID', 'DealInitiatedAt', 'ReservationDate', 'DealStatus', 'OwnerResponse', 'OwnerResponseAt', 'DealFollowUpStatus', 'FollowUpDate', 'DealCompletedAt', 'DealOutcome', 'BuyerConfirmationRequestedAt', 'BuyerConfirmedAt', 'BuyerIssueReportedAt', 'BuyerIssueDetails', 'BuyerConfirmationReminderSentAt', 'AdminReviewStatus', 'AdminReviewNotes', 'AdminReviewedAt', 'AdminReviewedByID', 'DealBookReleasedAt', 'OfferedBookReleasedAt'],
   MESSAGES: ['MessageID', 'ConnectionID', 'SenderID', 'ReceiverID', 'Message', 'CreatedAt', 'IsRead'],
   USER_BLOCKS: ['BlockID', 'BlockerID', 'BlockedUserID', 'CreatedAt'],
   CONVERSATION_REPORTS: ['ReportID', 'ConnectionID', 'ReportedByID', 'ReportedUserID', 'Reason', 'Details', 'Status', 'CreatedAt', 'ReviewedAt', 'ReviewedByID', 'Resolution'],
@@ -751,9 +751,16 @@ function queryBooks_(p, requireQuery) {
   var viewer = tryUser_(p);
   if (p.token && !viewer) validateUser(p);
   var viewerId = viewer ? String(viewer.UserID === undefined || viewer.UserID === null ? '' : viewer.UserID).trim() : '';
+  var activeExchangeBooks = {};
+  getSheetData(SHEET.CONNECTIONS).forEach(function (deal) {
+    if (deal.ConnectionType !== CONNECTION_TYPE.BOOK_EXCHANGE || !deal.OfferedBookID || !isOwnerConfirmedDeal_(deal.DealStatus)) return;
+    activeExchangeBooks[String(deal.DealBookID || deal.BookID)] = true;
+    activeExchangeBooks[String(deal.OfferedBookID)] = true;
+  });
   var books = getSheetData(SHEET.BOOKS).filter(function (b) {
     var ownerId = String(b.SellerID || b.OwnerID || '').trim();
     return b.Status === BOOK_STATUS.AVAILABLE && !b.ReservedExchangeID &&
+      !activeExchangeBooks[String(b.BookID)] &&
       (!viewer || ownerId !== viewerId);
   });
 
@@ -794,6 +801,8 @@ function removeBookCore_(book, byAdmin, actor) {
   if (book.Status === BOOK_STATUS.SOLD || book.Status === BOOK_STATUS.EXCHANGED) {
     fail_('Sold or exchanged books are kept for order history and cannot be deleted');
   }
+  if (book.Status === BOOK_STATUS.RESERVED) fail_('Reserved books cannot be deleted until their deal is closed');
+  if (activeExchangeDealForBook_(book.BookID)) fail_('This book is part of an active exchange reservation and cannot be deleted');
   if (book.ReservedExchangeID) {
     fail_('This book is reserved for an exchange. Resolve or cancel that exchange first.');
   }
@@ -844,6 +853,7 @@ function updateBook(p) {
   var user = validateUser(p);
   var book = getBookOrFail_(p.bookId);
   if (book.SellerID !== user.UserID) fail_('You can only edit your own listings', 403);
+  if (activeExchangeDealForBook_(book.BookID)) fail_('This book is part of an active exchange reservation and cannot be edited');
   if (book.ReservedExchangeID) fail_('This book is reserved for an exchange and cannot be edited right now');
   if ([BOOK_STATUS.PENDING, BOOK_STATUS.AVAILABLE, BOOK_STATUS.UNAVAILABLE, BOOK_STATUS.REJECTED].indexOf(book.Status) === -1) {
     fail_('A ' + String(book.Status).toLowerCase() + ' book cannot be edited');
@@ -880,17 +890,30 @@ function getMyBooks(p) {
     .sort(function (a, b) { return b._row - a._row; })
     .map(function (b) {
       var out = bookView_(b, usersMap);
-      if (b.Status === BOOK_STATUS.RESERVED) {
-        var deal = connections.filter(function (c) {
-          return String(c.DealBookID || c.BookID) === String(b.BookID) && isOwnerConfirmedDeal_(c.DealStatus);
+      var deal = connections.filter(function (c) {
+          return (String(c.DealBookID || c.BookID) === String(b.BookID) || String(c.OfferedBookID || '') === String(b.BookID)) && isOwnerConfirmedDeal_(c.DealStatus);
         }).sort(function (a, z) { return String(z.ReservationDate || '').localeCompare(String(a.ReservationDate || '')); })[0];
+      if (deal) {
         out.ReservationDate = deal ? (deal.ReservationDate || b.ReservationDate || '') : (b.ReservationDate || '');
         out.FollowUpDate = deal ? (deal.FollowUpDate || b.FollowUpDate || '') : (b.FollowUpDate || '');
-        if (deal) {
-          out.DealID = deal.DealID || '';
-          out.DealStatus = deal.DealStatus;
-          out.DealFollowUpStatus = deal.DealFollowUpStatus || '';
-          out.DealConnectionID = deal.ConnectionID || '';
+        out.DealID = deal.DealID || '';
+        out.DealStatus = deal.DealStatus;
+        out.DealFollowUpStatus = deal.DealFollowUpStatus || '';
+        out.DealConnectionID = deal.ConnectionID || '';
+        out.DealType = deal.ConnectionType === CONNECTION_TYPE.BOOK_EXCHANGE ? 'EXCHANGE' : 'BUY';
+        out.DealBookID = deal.DealBookID || deal.BookID || '';
+        out.OfferedBookID = deal.OfferedBookID || '';
+        out.DealBookReleasedAt = deal.DealBookReleasedAt || '';
+        out.OfferedBookReleasedAt = deal.OfferedBookReleasedAt || '';
+        if (deal.ConnectionType === CONNECTION_TYPE.BOOK_EXCHANGE && deal.OfferedBookID) {
+          var thisBookReleased = String(b.BookID) === String(deal.DealBookID || deal.BookID) ? !!deal.DealBookReleasedAt : !!deal.OfferedBookReleasedAt;
+          var otherBookReleased = String(b.BookID) === String(deal.DealBookID || deal.BookID) ? !!deal.OfferedBookReleasedAt : !!deal.DealBookReleasedAt;
+          out.ThisBookReleased = thisBookReleased;
+          if (thisBookReleased && !otherBookReleased) {
+            out.ReservationDisplayStatus = 'Waiting for Other User';
+            out.WaitingForOtherUser = true;
+          }
+          out.OtherBookReleased = otherBookReleased;
         }
       }
       return out;

@@ -239,8 +239,10 @@ function makeSandbox() {
 
 let passed = 0
 const failures = []
+const testFilter = process.argv.slice(2).join(' ').toLowerCase()
 
 function test(name, fn) {
+  if (testFilter && !name.toLowerCase().includes(testFilter)) return
   try {
     fn()
     passed++
@@ -1002,6 +1004,132 @@ test('integration: admin authorization, dispute review, dashboard statistics, an
   const schedulerTest = wf.testReservationReminderScheduling()
   assert(schedulerTest.passed && schedulerTest.triggerInstalled, 'trigger scheduling verification failed')
   assertEqual(wfState.triggers.filter((trigger) => trigger.getHandlerFunction() === 'runReservationReminderSweep').length, 1, 'duplicate reminder trigger')
+})
+
+const reservationWorkflowBook = (userId, title, listingType) => {
+  const created = wfOk('addBook', {
+    token: wfTokens[userId], title, author: 'Workflow Author', category: 'Fiction', condition: 'Good',
+    listingType, price: listingType.toLowerCase().includes('sell') ? 250 : 0,
+  })
+  wfOk('approveBook', { token: wfTokens.U104, bookId: created.BookID })
+  return created
+}
+
+test('[reservation-workflow] purchase YES reserves, hides, chats, and owner releases', () => {
+  const book = reservationWorkflowBook('U102', 'Purchase Reservation Test', 'Sell')
+  const chat = wfOk('startBookConversation', { token: wfTokens.U101, bookId: book.BookID, connectionType: 'BUY' })
+  assert(chat.ConnectionID && chat.DealID, 'purchase did not open a deal conversation')
+  assertEqual(chat.DealStatus, 'PENDING', 'purchase should await owner response')
+  assertEqual(wfOk('getMessages', { token: wfTokens.U101, connectionId: chat.ConnectionID }).messages.length, 0, 'system text was stored as an ordinary message')
+  wfDenied('sendMessage', { token: wfTokens.U101, connectionId: chat.ConnectionID, messageText: 'before acceptance' }, 409, 'after the owner confirms')
+  wfDenied('respondToBookDeal', { token: wfTokens.U101, connectionId: chat.ConnectionID, decision: 'YES' }, 403, 'Only the book owner')
+  wfOk('respondToBookDeal', { token: wfTokens.U102, connectionId: chat.ConnectionID, decision: 'YES' })
+  assertEqual(wfRows('BOOKS').find((row) => row.BookID === book.BookID).Status, 'Reserved', 'purchase book not Reserved')
+  assert(!wfOk('getBooks', { token: wfTokens.U101 }).books.some((row) => row.BookID === book.BookID), 'reserved purchase is in Browse')
+  assertEqual(wfOk('getMyBooks', { token: wfTokens.U102 }).find((row) => row.BookID === book.BookID).Status, 'Reserved', 'owner listing did not show Reserved')
+  wfOk('sendMessage', { token: wfTokens.U101, connectionId: chat.ConnectionID, messageText: 'After acceptance' })
+  const reservationAt = wfRows('CONNECTIONS').find((row) => row.ConnectionID === chat.ConnectionID).ReservationDate
+  wfDenied('updateReservedDealStatus', { token: wfTokens.U101, bookId: book.BookID, decision: 'RELEASE' }, 403, 'Only the current book owner')
+  wfDenied('updateReservedDealStatus', { token: wfTokens.U103, bookId: book.BookID, decision: 'RELEASE' }, 403, 'Only the current book owner')
+  wfOk('updateReservedDealStatus', { token: wfTokens.U102, bookId: book.BookID, decision: 'RELEASE' })
+  assertEqual(wfRows('BOOKS').find((row) => row.BookID === book.BookID).Status, 'Available', 'purchase owner could not release book')
+  assert(wfOk('getBooks', { token: wfTokens.U101 }).books.some((row) => row.BookID === book.BookID), 'released purchase did not return to Browse')
+  assertEqual(wfRows('CONNECTIONS').find((row) => row.ConnectionID === chat.ConnectionID).ReservationDate, reservationAt, 'purchase reservation timestamp was lost')
+  assertEqual(wfOk('getMessages', { token: wfTokens.U102, connectionId: chat.ConnectionID }).messages.length, 1, 'release deleted chat history')
+})
+
+test('[reservation-workflow] purchase NO keeps listing available and messaging disabled', () => {
+  const book = reservationWorkflowBook('U102', 'Purchase Decline Test', 'Sell')
+  const chat = wfOk('startBookConversation', { token: wfTokens.U101, bookId: book.BookID, connectionType: 'BUY' })
+  wfOk('respondToBookDeal', { token: wfTokens.U102, connectionId: chat.ConnectionID, decision: 'NO' })
+  assertEqual(wfRows('BOOKS').find((row) => row.BookID === book.BookID).Status, 'Available', 'NO changed purchase book status')
+  assert(wfOk('getBooks', { token: wfTokens.U101 }).books.some((row) => row.BookID === book.BookID), 'declined purchase disappeared from Browse')
+  wfDenied('sendMessage', { token: wfTokens.U101, connectionId: chat.ConnectionID, messageText: 'after decline' }, 409, 'after the owner confirms')
+  wfDenied('respondToBookDeal', { token: wfTokens.U102, connectionId: chat.ConnectionID, decision: 'NO' }, 409, 'Only pending deals')
+})
+
+test('[reservation-workflow] exchange offer reserves both books and waits for both owners to release', () => {
+  const requested = reservationWorkflowBook('U102', 'Exchange Requested Test', 'Exchange')
+  const offered = reservationWorkflowBook('U101', 'Exchange Offered Test', 'Exchange')
+  const chat = wfOk('startBookConversation', {
+    token: wfTokens.U101, bookId: requested.BookID, connectionType: 'EXCHANGE',
+    offeredBookId: offered.BookID, offerDescription: 'My offer details',
+  })
+  assert(chat.DealID, 'exchange did not create a deal id')
+  const ownerView = wfOk('getMyConversations', { token: wfTokens.U102 }).find((row) => row.ConnectionID === chat.ConnectionID)
+  assertEqual(ownerView.OfferedBookTitle, offered.Title, 'owner chat omitted offered book')
+  assertEqual(ownerView.OfferedBookImage, offered.ImageURL, 'owner chat omitted offered image')
+  assertEqual(ownerView.OfferDescription, 'My offer details', 'owner chat omitted offer description')
+  wfOk('respondToBookDeal', { token: wfTokens.U102, connectionId: chat.ConnectionID, decision: 'YES' })
+  for (const book of [requested, offered]) {
+    assertEqual(wfRows('BOOKS').find((row) => row.BookID === book.BookID).Status, 'Reserved', `${book.Title} not Reserved`)
+    assert(!wfOk('getBooks', { token: wfTokens.U103 }).books.some((row) => row.BookID === book.BookID), `${book.Title} still in Browse`)
+  }
+  wfOk('sendMessage', { token: wfTokens.U101, connectionId: chat.ConnectionID, messageText: 'Exchange chat enabled' })
+  const reservationAt = wfRows('CONNECTIONS').find((row) => row.ConnectionID === chat.ConnectionID).ReservationDate
+  wfDenied('updateReservedDealStatus', { token: wfTokens.U101, bookId: requested.BookID, decision: 'RELEASE' }, 403, 'Only an owner of an exchange book')
+  wfDenied('updateReservedDealStatus', { token: wfTokens.U102, bookId: offered.BookID, decision: 'RELEASE' }, 403, 'Only an owner of an exchange book')
+  const firstRelease = wfOk('updateReservedDealStatus', { token: wfTokens.U102, bookId: requested.BookID, decision: 'RELEASE' })
+  assertEqual(firstRelease.DealStatus, 'WAITING_FOR_OTHER_USER', 'deal did not enter waiting state')
+  assertEqual(wfRows('BOOKS').find((row) => row.BookID === requested.BookID).Status, 'Available', 'first book release was not recorded')
+  assertEqual(wfRows('BOOKS').find((row) => row.BookID === offered.BookID).Status, 'Reserved', 'first release also made the other book available')
+  for (const book of [requested, offered]) assert(!wfOk('getBooks', { token: wfTokens.U103 }).books.some((row) => row.BookID === book.BookID), `${book.Title} returned to Browse before both releases`)
+  const ownerListing = wfOk('getMyBooks', { token: wfTokens.U102 }).find((row) => row.BookID === requested.BookID)
+  assertEqual(ownerListing.ReservationDisplayStatus, 'Waiting for Other User', 'first owner missing waiting status')
+  assertEqual(ownerListing.ReservationDate, reservationAt, 'first release lost reservation date')
+  const otherListing = wfOk('getMyBooks', { token: wfTokens.U101 }).find((row) => row.BookID === offered.BookID)
+  assertEqual(otherListing.Status, 'Reserved', 'other owner listing lost Reserved status')
+  assertEqual(otherListing.OtherBookReleased, true, 'other owner not told first book was released')
+  const secondRelease = wfOk('updateReservedDealStatus', { token: wfTokens.U101, bookId: offered.BookID, decision: 'RELEASE' })
+  assertEqual(secondRelease.DealStatus, 'RELEASED', 'deal did not close after both releases')
+  for (const book of [requested, offered]) {
+    assertEqual(wfRows('BOOKS').find((row) => row.BookID === book.BookID).Status, 'Available', `${book.Title} not available after both releases`)
+    assert(wfOk('getBooks', { token: wfTokens.U103 }).books.some((row) => row.BookID === book.BookID), `${book.Title} did not return to Browse`)
+  }
+  assertEqual(wfRows('CONNECTIONS').find((row) => row.ConnectionID === chat.ConnectionID).ReservationDate, reservationAt, 'exchange reservation timestamp was lost')
+  assertEqual(wfOk('getMessages', { token: wfTokens.U102, connectionId: chat.ConnectionID }).messages.length, 1, 'exchange release deleted chat history')
+})
+
+test('[reservation-workflow] exchange NO preserves both available books and rejects ordinary messages', () => {
+  const requested = reservationWorkflowBook('U102', 'Exchange Decline Requested', 'Exchange')
+  const offered = reservationWorkflowBook('U101', 'Exchange Decline Offered', 'Exchange')
+  const chat = wfOk('startBookConversation', {
+    token: wfTokens.U101, bookId: requested.BookID, connectionType: 'EXCHANGE', offeredBookId: offered.BookID, offerDescription: 'Declined offer',
+  })
+  wfOk('respondToBookDeal', { token: wfTokens.U102, connectionId: chat.ConnectionID, decision: 'NO' })
+  for (const book of [requested, offered]) {
+    assertEqual(wfRows('BOOKS').find((row) => row.BookID === book.BookID).Status, 'Available', `${book.Title} changed after NO`)
+    assert(wfOk('getBooks', { token: wfTokens.U103 }).books.some((row) => row.BookID === book.BookID), `${book.Title} disappeared after NO`)
+  }
+  wfDenied('sendMessage', { token: wfTokens.U101, connectionId: chat.ConnectionID, messageText: 'after declined exchange' }, 409, 'after the owner confirms')
+})
+
+test('[reservation-workflow] duplicate requests, responses, and cross-owner exchange offers are rejected', () => {
+  const requested = reservationWorkflowBook('U102', 'Reservation Race Test', 'Sell')
+  const buyerOne = wfOk('startBookConversation', { token: wfTokens.U101, bookId: requested.BookID, connectionType: 'BUY' })
+  const duplicate = wfOk('startBookConversation', { token: wfTokens.U101, bookId: requested.BookID, connectionType: 'BUY' })
+  assertEqual(duplicate.DealID, buyerOne.DealID, 'repeated buyer request created another deal')
+  const buyerTwo = wfOk('startBookConversation', { token: wfTokens.U103, bookId: requested.BookID, connectionType: 'BUY' })
+  wfOk('respondToBookDeal', { token: wfTokens.U102, connectionId: buyerOne.ConnectionID, decision: 'YES' })
+  wfDenied('respondToBookDeal', { token: wfTokens.U102, connectionId: buyerOne.ConnectionID, decision: 'YES' }, 409, 'Only pending deals')
+  wfDenied('respondToBookDeal', { token: wfTokens.U102, connectionId: buyerTwo.ConnectionID, decision: 'YES' }, 409, 'Only pending deals')
+  assertEqual(wfRows('CONNECTIONS').filter((row) => row.DealBookID === requested.BookID && row.DealStatus === 'ACCEPTED').length, 1, 'multiple buyers reserved one book')
+  wfDenied('startBookConversation', { token: wfTokens.U102, bookId: requested.BookID, connectionType: 'BUY' }, 400, 'own listing')
+  const target = reservationWorkflowBook('U102', 'Ownership Validation Target', 'Exchange')
+  wfDenied('startBookConversation', { token: wfTokens.U101, bookId: target.BookID, connectionType: 'EXCHANGE', offeredBookId: target.BookID, offerDescription: 'forged' }, 400, 'different book')
+  const someoneElsesOffer = reservationWorkflowBook('U103', 'Another User Offer Book', 'Exchange')
+  wfDenied('startBookConversation', { token: wfTokens.U101, bookId: target.BookID, connectionType: 'EXCHANGE', offeredBookId: someoneElsesOffer.BookID, offerDescription: 'forged ownership' }, 403, 'belongs to you')
+})
+
+test('[reservation-workflow] chat system cards are separate from the composer', () => {
+  const source = fs.readFileSync(path.join(root, 'src/pages/ConnectionChat.jsx'), 'utf8')
+  assert(source.includes('I&apos;m interested, start deal.'), 'fixed buyer system card is missing')
+  assert(source.includes('Is this book available for purchase?'), 'fixed purchase confirmation is missing')
+  assert(source.includes('Would you like to accept this book exchange offer?'), 'fixed exchange confirmation is missing')
+  assert(source.includes("displayed?.DealStatus === 'PENDING' && (displayed.OwnerID === user?.UserID"), 'YES/NO controls are not gated to the pending owner')
+  assert(source.includes('{canMessage ? <form onSubmit={submit}'), 'normal composer is not gated by deal acceptance')
+  assert(source.includes('value={text} onChange='), 'normal composer state binding is missing')
+  assert(!source.match(/<textarea[^>]*>[^<]*(?:interested|available)/i), 'system text appears inside the composer textarea')
 })
 
 console.log('')

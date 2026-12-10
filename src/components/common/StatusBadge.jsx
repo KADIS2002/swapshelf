@@ -9,6 +9,7 @@ const StatusBadge = ({ status, className = '' }) => {
     OWNER_CONFIRMED: 'bg-forest/20 text-forest/90 border border-forest/30',
     UNAVAILABLE: 'bg-charcoal/10 text-charcoal/65 border border-charcoal/20',
     DECLINED: 'bg-charcoal/10 text-charcoal/65 border border-charcoal/20',
+    WAITING_FOR_OTHER_USER: 'bg-orange/20 text-orange/90 border border-orange/30',
     REJECTED: 'bg-red-50 text-red-700 border border-red-100',
     CLOSED: 'bg-charcoal/10 text-charcoal/65 border border-charcoal/20',
     BLOCKED: 'bg-red-50 text-red-700 border border-red-100',
@@ -21,6 +22,7 @@ const StatusBadge = ({ status, className = '' }) => {
     ExchangeReserved: 'bg-orange/20 text-orange/90 border border-orange/30',
     EXCHANGE_RESERVED: 'bg-orange/20 text-orange/90 border border-orange/30',
     Reserved: 'bg-orange/20 text-orange/90 border border-orange/30',
+    'Waiting for Other User': 'bg-orange/20 text-orange/90 border border-orange/30',
     Rejected: 'bg-red-50 text-red-700 border border-red-100',
     Active: 'bg-forest/20 text-forest/90 border border-forest/30',
     Blocked: 'bg-charcoal/20 text-charcoal/80 border border-charcoal/30',
@@ -45,6 +47,7 @@ const StatusBadge = ({ status, className = '' }) => {
     'bg-charcoal/10 text-charcoal border border-charcoal/20'
   const labels = {
     OWNER_CONFIRMED: 'Owner Confirmed',
+    WAITING_FOR_OTHER_USER: 'Waiting for Other User',
     UNAVAILABLE: 'Unavailable',
     AWAITING_BUYER_CONFIRMATION: 'Awaiting Buyer Confirmation',
     DISPUTED: 'Disputed',

@@ -9,7 +9,16 @@ function connectionById_(id) {
 
 // ACCEPTED remains supported for deals created before the structured flow.
 function isOwnerConfirmedDeal_(status) {
-  return ['OWNER_CONFIRMED', 'ACCEPTED'].indexOf(String(status || '').toUpperCase()) >= 0;
+  return ['OWNER_CONFIRMED', 'ACCEPTED', 'WAITING_FOR_OTHER_USER'].indexOf(String(status || '').toUpperCase()) >= 0;
+}
+
+function activeExchangeDealForBook_(bookId) {
+  var id = String(bookId || '');
+  return getSheetData(SHEET.CONNECTIONS).filter(function (deal) {
+    return deal.ConnectionType === CONNECTION_TYPE.BOOK_EXCHANGE && !!deal.OfferedBookID &&
+      isOwnerConfirmedDeal_(deal.DealStatus) &&
+      (String(deal.DealBookID || deal.BookID) === id || String(deal.OfferedBookID) === id);
+  })[0] || null;
 }
 
 function connectionParticipants_(connection, user) {
@@ -158,6 +167,18 @@ function startBookConversation(p) {
   if (type === CONNECTION_TYPE.BOOK_EXCHANGE && !isExchangeable_(wanted.ListingType)) {
     fail_('This book is not listed for exchange');
   }
+  var offeredBook = null;
+  var offerDescription = str_(p.offerDescription, 'Offer description', { max: 1000 });
+  if (type === CONNECTION_TYPE.BOOK_EXCHANGE) {
+    var offeredBookId = str_(p.offeredBookId, 'Offering book', { required: true, max: 40 });
+    if (offeredBookId === String(wanted.BookID)) fail_('Choose a different book to offer');
+    offeredBook = getBookOrFail_(offeredBookId);
+    if (String(offeredBook.SellerID) !== String(requester.UserID)) fail_('You can only offer a book that belongs to you', 403);
+    if (offeredBook.Status !== BOOK_STATUS.AVAILABLE || offeredBook.ReservedExchangeID || !isExchangeable_(offeredBook.ListingType)) {
+      fail_('Your offering book must be approved, available, and listed for exchange', 409);
+    }
+    if (!offerDescription) fail_('Add a description for your exchange offer');
+  }
   if (isUserBlocked_(requester.UserID, wanted.SellerID)) {
     fail_('A participant has blocked this connection', 403);
   }
@@ -165,16 +186,69 @@ function startBookConversation(p) {
   var existing = getSheetData(SHEET.CONNECTIONS).filter(function (c) {
     return c.RequesterID === requester.UserID &&
       String(c.OwnerID) === String(wanted.SellerID) &&
-      String(c.BookID) === String(wanted.BookID);
+      String(c.BookID) === String(wanted.BookID) && String(c.ConnectionType) === type;
   }).sort(function (a, b) { return b._row - a._row; })[0];
+  if (existing && existing.Status === CONNECTION_STATE.BLOCKED) fail_('This conversation is blocked', 403);
+
+  var activeDealStatuses = ['PENDING', 'OWNER_CONFIRMED', 'ACCEPTED'];
+  var allConnections = getSheetData(SHEET.CONNECTIONS);
+  var activeOnRequestedBook = allConnections.some(function (c) {
+    return String(c.InterestedUserID || c.RequesterID) === String(requester.UserID) &&
+      (String(c.DealBookID || c.BookID) === String(wanted.BookID) || String(c.OfferedBookID || '') === String(wanted.BookID)) &&
+      activeDealStatuses.indexOf(String(c.DealStatus || '').toUpperCase()) >= 0;
+  });
+  var reservationOnRequestedBook = allConnections.some(function (c) {
+    return (String(c.DealBookID || c.BookID) === String(wanted.BookID) || String(c.OfferedBookID || '') === String(wanted.BookID)) && isOwnerConfirmedDeal_(c.DealStatus);
+  });
+  if (activeOnRequestedBook && !(existing && activeDealStatuses.indexOf(String(existing.DealStatus || '').toUpperCase()) >= 0)) {
+    fail_('This listing already has an active deal request', 409);
+  }
+  if (reservationOnRequestedBook && !(existing && isOwnerConfirmedDeal_(existing.DealStatus))) fail_('This listing is still part of an active reservation', 409);
+  if (offeredBook && allConnections.some(function (c) {
+    return String(c.InterestedUserID || c.RequesterID) === String(requester.UserID) && c.ConnectionID !== (existing && existing.ConnectionID) &&
+      (String(c.DealBookID || c.BookID) === String(offeredBook.BookID) || String(c.OfferedBookID || '') === String(offeredBook.BookID)) &&
+      activeDealStatuses.indexOf(String(c.DealStatus || '').toUpperCase()) >= 0;
+  })) fail_('Your offering book is already part of an active deal', 409);
+  if (offeredBook && allConnections.some(function (c) {
+    return (String(c.DealBookID || c.BookID) === String(offeredBook.BookID) || String(c.OfferedBookID || '') === String(offeredBook.BookID)) && isOwnerConfirmedDeal_(c.DealStatus);
+  })) fail_('Your offering book is still part of an active reservation', 409);
+
+  if (existing && existing.DealID && activeDealStatuses.indexOf(String(existing.DealStatus || '').toUpperCase()) >= 0) {
+    if (existing.Status !== CONNECTION_STATE.ACCEPTED) {
+      var reopenedAt = nowStamp_();
+      updateRecord_(SHEET.CONNECTIONS, existing._row, { Status: CONNECTION_STATE.ACCEPTED, AcceptedAt: existing.AcceptedAt || reopenedAt, ClosedAt: '', UpdatedAt: reopenedAt });
+      auditConnection_(existing, requester.UserID, 'CONVERSATION_REOPENED', existing.Status, CONNECTION_STATE.ACCEPTED, existing.DealID || '');
+      notifyConnection_(wanted.SellerID, existing.ConnectionID, 'Deal conversation reopened', requester.Name + ' reopened the conversation about "' + wanted.Title + '".', 'ACTION');
+    }
+    return { message: 'Deal conversation ready', data: {
+      ConversationID: existing.ConnectionID, ConnectionID: existing.ConnectionID,
+      Status: CONNECTION_STATE.ACCEPTED, ConnectionType: type,
+      ConnectionIntent: type === CONNECTION_TYPE.BOOK_EXCHANGE ? 'EXCHANGE' : 'BUY',
+      RequesterID: requester.UserID, CurrentUserID: requester.UserID, OwnerID: wanted.SellerID,
+      BookID: wanted.BookID, BookTitle: wanted.Title, BookImage: wanted.ImageURL || '',
+      BookAuthor: wanted.Author || '', BookCondition: wanted.Condition || '',
+      BookListingType: wanted.ListingType || '', BookStatus: wanted.Status || '',
+      DealID: existing.DealID, DealStatus: existing.DealStatus, IsNew: false
+    } };
+  }
+  // A declined or released deal stays in history. Start a fresh conversation
+  // row for the next request instead of overwriting its recorded response.
+  if (existing && existing.DealID) existing = null;
 
   var now = nowStamp_();
+  var dealId = generateID('DL');
 
   if (existing) {
     if (existing.Status === CONNECTION_STATE.BLOCKED) {
       fail_('This conversation is blocked', 403);
     }
-    var changes = {}, shouldNotify = false;
+    var changes = {
+      DealID: dealId, DealBookID: wanted.BookID, DealOwnerID: wanted.SellerID,
+      InterestedUserID: requester.UserID, DealInitiatedAt: now, ReservationDate: '',
+      DealStatus: 'PENDING', OwnerResponse: '', OwnerResponseAt: '',
+      OfferedBookID: offeredBook ? offeredBook.BookID : '',
+      InitialMessage: offerDescription, UpdatedAt: now
+    }, shouldNotify = true;
     if (existing.Status !== CONNECTION_STATE.ACCEPTED) {
       changes.Status = CONNECTION_STATE.ACCEPTED;
       changes.AcceptedAt = existing.AcceptedAt || now;
@@ -189,6 +263,7 @@ function startBookConversation(p) {
     }
     if (Object.keys(changes).length) {
       updateRecord_(SHEET.CONNECTIONS, existing._row, changes);
+      auditConnection_(existing, requester.UserID, 'DEAL_INITIATED', existing.DealStatus || '', 'PENDING', dealId);
       auditConnection_(existing, requester.UserID,
         existing.Status !== CONNECTION_STATE.ACCEPTED ? 'CONVERSATION_REOPENED' : 'CONVERSATION_INTENT_UPDATED',
         existing.Status, CONNECTION_STATE.ACCEPTED, type + ' intent');
@@ -216,6 +291,13 @@ function startBookConversation(p) {
         BookCondition: wanted.Condition || '',
         BookListingType: wanted.ListingType || '',
         BookStatus: wanted.Status || '',
+        DealID: dealId, DealStatus: 'PENDING',
+        OfferedBookID: offeredBook ? offeredBook.BookID : '',
+        OfferedBookTitle: offeredBook ? offeredBook.Title : '',
+        OfferedBookImage: offeredBook ? offeredBook.ImageURL || '' : '',
+        OfferedBookAuthor: offeredBook ? offeredBook.Author || '' : '',
+        OfferedBookCondition: offeredBook ? offeredBook.Condition || '' : '',
+        OfferDescription: offerDescription,
         IsNew: false
       }
     };
@@ -226,18 +308,22 @@ function startBookConversation(p) {
     RequesterID: requester.UserID,
     OwnerID: wanted.SellerID,
     BookID: wanted.BookID,
-    OfferedBookID: '',
+    OfferedBookID: offeredBook ? offeredBook.BookID : '',
     ConnectionType: type,
-    InitialMessage: '',
+    InitialMessage: offerDescription,
     Status: CONNECTION_STATE.ACCEPTED,
     CreatedAt: now,
     UpdatedAt: now,
     AcceptedAt: now,
     RejectedAt: '',
-    ClosedAt: ''
+    ClosedAt: '', DealID: dealId, DealBookID: wanted.BookID,
+    DealOwnerID: wanted.SellerID, InterestedUserID: requester.UserID,
+    DealInitiatedAt: now, ReservationDate: '', DealStatus: 'PENDING',
+    OwnerResponse: '', OwnerResponseAt: ''
   };
   appendRecord_(SHEET.CONNECTIONS, connection);
   auditConnection_(connection, requester.UserID, 'CONVERSATION_STARTED', '', CONNECTION_STATE.ACCEPTED, type);
+  auditConnection_(connection, requester.UserID, 'DEAL_INITIATED', '', 'PENDING', dealId);
   notifyConnection_(wanted.SellerID, connection.ConnectionID,
     type === CONNECTION_TYPE.SALE_ENQUIRY ? 'New buying enquiry' : 'New exchange enquiry',
     requester.Name + ' opened a chat about "' + wanted.Title + '".', 'ACTION');
@@ -258,7 +344,13 @@ function startBookConversation(p) {
       BookAuthor: wanted.Author || '',
       BookCondition: wanted.Condition || '',
       BookListingType: wanted.ListingType || '',
-    BookStatus: wanted.Status || '',
+      BookStatus: wanted.Status || '', DealID: dealId, DealStatus: 'PENDING',
+      OfferedBookID: offeredBook ? offeredBook.BookID : '',
+      OfferedBookTitle: offeredBook ? offeredBook.Title : '',
+      OfferedBookImage: offeredBook ? offeredBook.ImageURL || '' : '',
+      OfferedBookAuthor: offeredBook ? offeredBook.Author || '' : '',
+      OfferedBookCondition: offeredBook ? offeredBook.Condition || '' : '',
+      OfferDescription: offerDescription,
       IsNew: true
     }
   };
@@ -285,6 +377,8 @@ function connectionView_(connection, books, users) {
   out.OfferedBookImage = offered ? offered.ImageURL : '';
   out.OfferedBookAuthor = offered ? offered.Author : '';
   out.OfferedBookCondition = offered ? offered.Condition : '';
+  out.OfferedBookListingType = offered ? offered.ListingType : '';
+  out.OfferDescription = connection.InitialMessage || '';
   out.RequesterName = requester ? requester.Name : 'Unknown';
   out.OwnerName = owner ? owner.Name : 'Unknown';
   out.Message = connection.InitialMessage || '';
@@ -344,9 +438,10 @@ function respondToBookDeal(p) {
   if (connection.OwnerID !== owner.UserID || connection.DealOwnerID !== owner.UserID) fail_('Only the book owner can respond to this deal', 403);
   if (connection.DealStatus !== 'PENDING') fail_('Only pending deals can be answered', 409);
   var book = getBookOrFail_(connection.DealBookID || connection.BookID);
+  var offeredBook = connection.ConnectionType === CONNECTION_TYPE.BOOK_EXCHANGE ? getBookOrFail_(connection.OfferedBookID) : null;
   if (book.SellerID !== owner.UserID) fail_('Only the current book owner can respond', 403);
   if (isUserBlocked_(owner.UserID, connection.InterestedUserID || connection.RequesterID)) fail_('This conversation is blocked', 403);
-  var now = nowStamp_(), status = decision === 'ACCEPT' ? 'OWNER_CONFIRMED' : 'DECLINED';
+  var now = nowStamp_(), status = decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
   var previousBookStatus = book.Status, previousReservationDate = book.ReservationDate || '';
   var previousCompletedDate = book.CompletedDate || '', previousFollowUpDate = book.FollowUpDate || '';
   var connectionChanges = {
@@ -354,57 +449,57 @@ function respondToBookDeal(p) {
     OwnerResponseAt: now, ReservationDate: decision === 'ACCEPT' ? now : '', UpdatedAt: now
   };
   if (decision === 'ACCEPT') {
+    if (connection.ConnectionType === CONNECTION_TYPE.SALE_ENQUIRY && !isSellable_(book.ListingType)) fail_('This listing is no longer available for purchase', 409);
+    if (connection.ConnectionType === CONNECTION_TYPE.BOOK_EXCHANGE && !isExchangeable_(book.ListingType)) fail_('This listing is no longer available for exchange', 409);
+    if (offeredBook && !isExchangeable_(offeredBook.ListingType)) fail_('The offered book is no longer listed for exchange', 409);
     // ScriptLock on this write route serializes acceptance across all chats.
     if (book.Status !== BOOK_STATUS.AVAILABLE || book.ReservedExchangeID) fail_('This book is no longer available', 409);
+    if (offeredBook && (offeredBook.SellerID !== connection.RequesterID || offeredBook.Status !== BOOK_STATUS.AVAILABLE || offeredBook.ReservedExchangeID)) fail_('The offered book is no longer available to exchange', 409);
     var competing = getSheetData(SHEET.CONNECTIONS).some(function (deal) {
-      return deal.ConnectionID !== connection.ConnectionID && String(deal.DealBookID || deal.BookID) === String(book.BookID) && isOwnerConfirmedDeal_(deal.DealStatus);
+      if (deal.ConnectionID === connection.ConnectionID || !isOwnerConfirmedDeal_(deal.DealStatus)) return false;
+      var dealBook = String(deal.DealBookID || deal.BookID), dealOffer = String(deal.OfferedBookID || '');
+      return dealBook === String(book.BookID) || dealOffer === String(book.BookID) || (offeredBook && (dealBook === String(offeredBook.BookID) || dealOffer === String(offeredBook.BookID)));
     });
     if (competing) fail_('This book already has an active reservation', 409);
   }
   try {
     if (decision === 'ACCEPT') {
       updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.RESERVED, ReservationDate: now, CompletedDate: '', FollowUpDate: '' });
-    } else {
-      // A No response means the listing is unavailable until its owner edits it.
-      updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.UNAVAILABLE, ReservationDate: '', FollowUpDate: '' });
+      if (offeredBook) updateRecord_(SHEET.BOOKS, offeredBook._row, { Status: BOOK_STATUS.RESERVED, ReservationDate: now, CompletedDate: '', FollowUpDate: '' });
     }
     updateRecord_(SHEET.CONNECTIONS, connection._row, connectionChanges);
   } catch (err) {
     // Apps Script locks serialize competing actions; restore the listing if a
     // sheet write fails midway so the book and deal cannot disagree.
     try { updateRecord_(SHEET.BOOKS, book._row, { Status: previousBookStatus, ReservationDate: previousReservationDate, CompletedDate: previousCompletedDate, FollowUpDate: previousFollowUpDate }); } catch (rollbackError) { console.error('Could not roll back book status: ' + rollbackError); }
+    if (offeredBook && decision === 'ACCEPT') { try { updateRecord_(SHEET.BOOKS, offeredBook._row, { Status: BOOK_STATUS.AVAILABLE, ReservationDate: '', CompletedDate: '', FollowUpDate: '' }); } catch (rollbackError) { console.error('Could not roll back offered book reservation: ' + rollbackError); } }
     try { updateRecord_(SHEET.CONNECTIONS, connection._row, { DealStatus: 'PENDING', OwnerResponse: '', OwnerResponseAt: '', ReservationDate: '', UpdatedAt: connection.UpdatedAt }); } catch (rollbackError) { console.error('Could not roll back deal status: ' + rollbackError); }
     throw err;
   }
   auditConnection_(connection, owner.UserID, 'DEAL_' + decision, 'PENDING', status, connection.DealID || '');
   var interestedId = connection.InterestedUserID || connection.RequesterID;
   notifyConnection_(interestedId, connection.ConnectionID,
-    decision === 'ACCEPT' ? 'Book reserved for you' : 'Book unavailable',
+    decision === 'ACCEPT' ? 'Deal accepted' : 'Deal declined',
     decision === 'ACCEPT'
-      ? owner.Name + ' confirmed that "' + book.Title + '" is available and reserved it for you.'
-      : owner.Name + ' confirmed that "' + book.Title + '" is currently unavailable.',
+      ? owner.Name + ' accepted the ' + (offeredBook ? 'exchange offer' : 'purchase request') + ' for "' + book.Title + '".'
+      : owner.Name + ' declined the ' + (offeredBook ? 'exchange offer' : 'purchase request') + ' for "' + book.Title + '".',
     decision === 'ACCEPT' ? 'SUCCESS' : 'INFO');
   if (decision === 'ACCEPT') {
     // Other pending requests are no longer actionable once this listing is
     // reserved. Keep their records and conversations, but close their deal.
     getSheetData(SHEET.CONNECTIONS).forEach(function (otherDeal) {
+      var otherRequested = String(otherDeal.DealBookID || otherDeal.BookID).trim();
+      var otherOffered = String(otherDeal.OfferedBookID || '').trim();
+      var thisBookId = String(book.BookID).trim();
+      var offeredBookId = offeredBook ? String(offeredBook.BookID).trim() : '';
       if (otherDeal.ConnectionID === connection.ConnectionID || otherDeal.DealStatus !== 'PENDING' ||
-          String(otherDeal.DealBookID || otherDeal.BookID).trim() !== String(book.BookID).trim()) return;
+          [thisBookId, offeredBookId].indexOf(otherRequested) < 0 && [thisBookId, offeredBookId].indexOf(otherOffered) < 0) return;
       updateRecord_(SHEET.CONNECTIONS, otherDeal._row, { DealStatus: 'UNAVAILABLE', OwnerResponse: 'UNAVAILABLE', OwnerResponseAt: now, UpdatedAt: now });
       notifyConnection_(otherDeal.InterestedUserID || otherDeal.RequesterID, otherDeal.ConnectionID,
         'Book no longer available', 'Another active deal has reserved "' + book.Title + '".', 'INFO');
     });
-  } else {
-    // A No response applies to the listing. Close other pending requests too.
-    getSheetData(SHEET.CONNECTIONS).forEach(function (otherDeal) {
-      if (otherDeal.ConnectionID === connection.ConnectionID || otherDeal.DealStatus !== 'PENDING' ||
-          String(otherDeal.DealBookID || otherDeal.BookID).trim() !== String(book.BookID).trim()) return;
-      updateRecord_(SHEET.CONNECTIONS, otherDeal._row, { DealStatus: 'UNAVAILABLE', OwnerResponse: 'UNAVAILABLE', OwnerResponseAt: now, UpdatedAt: now });
-      notifyConnection_(otherDeal.InterestedUserID || otherDeal.RequesterID, otherDeal.ConnectionID,
-        'Book unavailable', 'The owner has confirmed that "' + book.Title + '" is currently unavailable.', 'INFO');
-    });
   }
-  return { message: decision === 'ACCEPT' ? 'Availability confirmed and book reserved' : 'Book marked unavailable', data: { DealID: connection.DealID, DealStatus: status, OwnerResponse: connectionChanges.OwnerResponse, OwnerResponseAt: now, BookID: book.BookID, BookStatus: decision === 'ACCEPT' ? BOOK_STATUS.RESERVED : BOOK_STATUS.UNAVAILABLE, ReservationDate: decision === 'ACCEPT' ? now : '' } };
+  return { message: decision === 'ACCEPT' ? 'Deal accepted and book(s) reserved' : 'Deal declined', data: { DealID: connection.DealID, DealStatus: status, OwnerResponse: connectionChanges.OwnerResponse, OwnerResponseAt: now, BookID: book.BookID, BookStatus: decision === 'ACCEPT' ? BOOK_STATUS.RESERVED : BOOK_STATUS.AVAILABLE, OfferedBookID: offeredBook ? offeredBook.BookID : '', OfferedBookStatus: offeredBook && decision === 'ACCEPT' ? BOOK_STATUS.RESERVED : offeredBook ? BOOK_STATUS.AVAILABLE : '', ReservationDate: decision === 'ACCEPT' ? now : '' } };
 }
 
 /** Owner-initiated resolution; reminder sweeps never change the book status. */
@@ -418,8 +513,39 @@ function updateReservedDealStatus(p) {
   var book = getBookOrFail_(bookId);
   if (!connection) {
     connection = getSheetData(SHEET.CONNECTIONS).filter(function (candidate) {
-      return String(candidate.DealBookID || candidate.BookID) === String(book.BookID) && isOwnerConfirmedDeal_(candidate.DealStatus);
+      return (String(candidate.DealBookID || candidate.BookID) === String(book.BookID) || String(candidate.OfferedBookID || '') === String(book.BookID)) && isOwnerConfirmedDeal_(candidate.DealStatus);
     }).sort(function (a, b) { return String(b.ReservationDate || '').localeCompare(String(a.ReservationDate || '')); })[0] || null;
+  }
+  if (connection && connection.ConnectionType === CONNECTION_TYPE.BOOK_EXCHANGE && connection.OfferedBookID) {
+    if (decision !== 'RELEASE') fail_('Exchange reservations can only be released by making your own book available again', 409);
+    if (book.SellerID !== owner.UserID || [String(connection.DealBookID || connection.BookID), String(connection.OfferedBookID || '')].indexOf(String(book.BookID)) < 0) {
+      fail_('Only an owner of an exchange book can release that book', 403);
+    }
+    if (!isOwnerConfirmedDeal_(connection.DealStatus) || book.Status !== BOOK_STATUS.RESERVED) fail_('This book is not part of an active exchange reservation', 409);
+    var releasedAt = nowStamp_();
+    var isRequestedBook = String(book.BookID) === String(connection.DealBookID || connection.BookID);
+    var requestedReleasedAt = isRequestedBook ? releasedAt : connection.DealBookReleasedAt || '';
+    var offeredReleasedAt = isRequestedBook ? connection.OfferedBookReleasedAt || '' : releasedAt;
+    var bothReleased = !!requestedReleasedAt && !!offeredReleasedAt;
+    var previousReservationDate = book.ReservationDate || '';
+    try {
+      updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.AVAILABLE, FollowUpDate: '', CompletedDate: '' });
+      updateRecord_(SHEET.CONNECTIONS, connection._row, {
+        DealBookReleasedAt: requestedReleasedAt,
+        OfferedBookReleasedAt: offeredReleasedAt,
+        DealStatus: bothReleased ? 'RELEASED' : 'WAITING_FOR_OTHER_USER',
+        DealFollowUpStatus: bothReleased ? 'RESOLVED' : connection.DealFollowUpStatus || '',
+        UpdatedAt: releasedAt
+      });
+    } catch (releaseError) {
+      try { updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.RESERVED, ReservationDate: previousReservationDate }); } catch (rollbackError) { console.error('Could not roll back exchange book release: ' + rollbackError); }
+      throw releaseError;
+    }
+    auditConnection_(connection, owner.UserID, 'EXCHANGE_BOOK_RELEASED', connection.DealStatus, bothReleased ? 'RELEASED' : connection.DealStatus, book.BookID);
+    return { message: bothReleased ? 'Both books are available and the exchange is closed' : 'Your book is available; the other exchange book remains reserved', data: { DealID: connection.DealID, DealStatus: bothReleased ? 'RELEASED' : 'WAITING_FOR_OTHER_USER', BookID: book.BookID, BookStatus: BOOK_STATUS.AVAILABLE, ReservationDisplayStatus: bothReleased ? BOOK_STATUS.AVAILABLE : 'Waiting for Other User', OtherBookStatus: bothReleased ? BOOK_STATUS.AVAILABLE : BOOK_STATUS.RESERVED, DealBookReleasedAt: requestedReleasedAt, OfferedBookReleasedAt: offeredReleasedAt, BothBooksReleased: bothReleased } };
+  }
+  if (connection && connection.DealID && connection.ConnectionType === CONNECTION_TYPE.SALE_ENQUIRY && decision !== 'RELEASE') {
+    fail_('Purchase reservations remain active until the owner makes the book available again', 409);
   }
   if (book.SellerID !== owner.UserID) fail_('Only the current book owner can update this book', 403);
   if (connection && (connection.OwnerID !== owner.UserID || (connection.DealOwnerID && connection.DealOwnerID !== owner.UserID))) fail_('Only the book owner can update this deal', 403);
@@ -447,7 +573,7 @@ function updateReservedDealStatus(p) {
   }
   var now = nowStamp_();
   updateRecord_(SHEET.BOOKS, book._row, {
-    Status: nextBookStatus, ReservationDate: decision === 'RELEASE' ? '' : book.ReservationDate,
+    Status: nextBookStatus,
     FollowUpDate: decision === 'RELEASE' ? '' : book.FollowUpDate,
     CompletedDate: decision === 'RELEASE' ? '' : now
   });
@@ -613,6 +739,10 @@ function sendMessage(p) {
   var pair = requireConnectionParticipant_(p, [CONNECTION_STATE.ACCEPTED]);
   assertNoIdentityOverride_(p, pair.user);
   if (String(pair.otherId) === String(pair.user.UserID)) fail_('You cannot message yourself');
+  if (pair.connection.DealID && [CONNECTION_TYPE.SALE_ENQUIRY, CONNECTION_TYPE.BOOK_EXCHANGE].indexOf(pair.connection.ConnectionType) >= 0 &&
+      pair.connection.OwnerResponse !== 'YES' && !isOwnerConfirmedDeal_(pair.connection.DealStatus)) {
+    fail_('Messaging is available after the owner confirms the deal', 409);
+  }
   // `messageText` is the existing frontend field; `message` is accepted too.
   var text = str_(p.messageText !== undefined && p.messageText !== null ? p.messageText : p.message,
     'Message', { required: true, max: 3000 });

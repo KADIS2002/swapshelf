@@ -67,9 +67,12 @@ const MyBooks = () => {
     if (['SOLD', 'EXCHANGED'].includes(decision) && !window.confirm(`Mark “${book.Title}” as ${actionLabel}? This removes it from the active marketplace and records the completion date.`)) return
     setStatusUpdatingId(book.BookID)
     try {
-      await updateReservedDealStatus({ token: userToken, bookId: book.BookID, decision })
+      const result = await updateReservedDealStatus({ token: userToken, bookId: book.BookID, decision })
       await loadMyBooks()
-      toast.success(decision === 'NEGOTIATING' ? 'Follow-up date recorded' : `Listing updated: ${actionLabel}`)
+      const data = result?.data || result
+      if (book.DealType === 'EXCHANGE' && decision === 'RELEASE' && data?.BothBooksReleased) toast.success('Both books are available again and the exchange is closed.')
+      else if (book.DealType === 'EXCHANGE' && decision === 'RELEASE') toast.success('Your book is available. It will return to Browse when the other owner marks their book available.')
+      else toast.success(decision === 'NEGOTIATING' ? 'Follow-up date recorded' : `Listing updated: ${actionLabel}`)
     } catch (err) {
       toast.error(err.message || 'Could not update availability')
     } finally {
@@ -134,9 +137,11 @@ const MyBooks = () => {
               <div className="p-4">
                 <div className="flex justify-between items-start mb-2">
                   <h3 className="font-semibold text-charcoal text-lg leading-tight">{book.Title}</h3>
-                  <StatusBadge status={book.Status} />
+                  <StatusBadge status={book.ReservationDisplayStatus || book.Status} />
                 </div>
                 <p className="text-charcoal/60 text-sm mb-3">by {book.Author}</p>
+                {book.ReservationDisplayStatus === 'Waiting for Other User' && <div className="mb-3 rounded-xl border border-orange/30 bg-orange/10 p-3 text-xs text-charcoal/75">You marked your book Available. It stays out of Browse until the other owner also marks their book Available.</div>}
+                {book.Status === 'Reserved' && book.DealType === 'EXCHANGE' && book.OtherBookReleased && !book.ThisBookReleased && <div className="mb-3 rounded-xl border border-orange/30 bg-orange/10 p-3 text-xs text-charcoal/75">The other owner marked their book Available. This book remains Reserved until you mark yours Available.</div>}
                 {book.Status === 'Reserved' && (() => {
                   const ageDays = reservedAgeDays(book.ReservationDate)
                   return <div className="mb-3 space-y-2">
@@ -147,13 +152,14 @@ const MyBooks = () => {
                 })()}
                 {book.CompletedDate && <p className="mb-3 text-xs text-charcoal/55">Completed: {new Date(String(book.CompletedDate).replace(' ', 'T')).toLocaleString()}</p>}
                 {book.Status === 'Reserved' && <div className="mb-3 rounded-xl bg-cream p-3">
-                  <p className="text-xs font-medium text-charcoal mb-2">Update reservation</p>
-                  <div className="flex flex-wrap gap-2">
+                  <p className="text-xs font-medium text-charcoal mb-2">Reserved deal</p>
+                  {book.DealType === 'EXCHANGE' && <p className="text-xs text-charcoal/60 mb-2">This exchange stays active until both owners make their own books available again.</p>}
+                  {book.DealType === 'EXCHANGE' ? <Button size="sm" variant="outline" disabled={statusUpdatingId === book.BookID} onClick={() => handleReservationUpdate(book, 'RELEASE')}>Mark My Book as Available</Button> : book.DealType === 'BUY' ? <Button size="sm" variant="outline" disabled={statusUpdatingId === book.BookID} onClick={() => handleReservationUpdate(book, 'RELEASE')}>Mark as Available</Button> : <div className="flex flex-wrap gap-2">
                     {supportsListingType(book.ListingType, 'SOLD') && <Button size="sm" disabled={statusUpdatingId === book.BookID} onClick={() => handleReservationUpdate(book, 'SOLD')}>Mark as Sold</Button>}
                     {supportsListingType(book.ListingType, 'EXCHANGED') && <Button size="sm" variant="outline" disabled={statusUpdatingId === book.BookID} onClick={() => handleReservationUpdate(book, 'EXCHANGED')}>Mark as Exchanged</Button>}
                     <Button size="sm" variant="outline" disabled={statusUpdatingId === book.BookID} onClick={() => handleReservationUpdate(book, 'NEGOTIATING')}>Still Negotiating</Button>
                     <Button size="sm" variant="outline" disabled={statusUpdatingId === book.BookID} onClick={() => handleReservationUpdate(book, 'RELEASE')}>Make Available Again</Button>
-                  </div>
+                  </div>}
                   {book.FollowUpDate && <p className="text-[11px] text-charcoal/45 mt-2">Last follow-up update: {new Date(String(book.FollowUpDate).replace(' ', 'T')).toLocaleString()}</p>}
                 </div>}
                 <div className="flex items-center gap-2 mb-3">
@@ -168,20 +174,20 @@ const MyBooks = () => {
                     {book.ListingType}
                   </span>
                 </div>
-                <div className={`grid ${['Sold', 'Exchanged'].includes(book.Status) ? 'grid-cols-2' : 'grid-cols-3'} gap-2`}>
+                <div className={`grid ${book.Status === 'Reserved' || book.WaitingForOtherUser ? 'grid-cols-1' : ['Sold', 'Exchanged'].includes(book.Status) ? 'grid-cols-2' : 'grid-cols-3'} gap-2`}>
                   <Link
                     to={`/books/${book.BookID}`}
                     className="bg-white border border-charcoal/20 text-charcoal text-xs py-2 rounded-xl font-medium hover:bg-charcoal/5 transition-colors text-center"
                   >
                     View
                   </Link>
-                  <Link
+                  {book.Status !== 'Reserved' && !book.WaitingForOtherUser && <Link
                     to={`/edit-book/${book.BookID}`}
                     className="bg-white border border-charcoal/20 text-charcoal text-xs py-2 rounded-xl font-medium hover:bg-charcoal/5 transition-colors text-center"
                   >
                     Edit
-                  </Link>
-                  {!['Sold', 'Exchanged'].includes(book.Status) && <button
+                  </Link>}
+                  {!['Sold', 'Exchanged', 'Reserved'].includes(book.Status) && !book.WaitingForOtherUser && <button
                     onClick={() => handleDelete(book.BookID)}
                     disabled={deletingId === book.BookID}
                     className="bg-charcoal text-white text-xs py-2 rounded-xl font-medium hover:bg-charcoal/90 transition-colors text-center disabled:opacity-50 disabled:pointer-events-none"
@@ -189,7 +195,7 @@ const MyBooks = () => {
                     {deletingId === book.BookID ? 'Deleting…' : 'Delete'}
                   </button>}
                 </div>
-                {['Available', 'Unavailable'].includes(book.Status) && <button
+                {['Available', 'Unavailable'].includes(book.Status) && !book.WaitingForOtherUser && <button
                   onClick={() => handleToggleStatus(book)}
                   disabled={statusUpdatingId === book.BookID}
                   className="mt-2 w-full bg-sage/60 text-charcoal text-xs py-2 rounded-xl font-medium hover:bg-sage transition-colors text-center disabled:opacity-50 disabled:pointer-events-none"

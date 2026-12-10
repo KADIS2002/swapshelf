@@ -144,6 +144,14 @@ const BookDetail = () => {
         bookCondition: result?.BookCondition || book.Condition || '',
         bookListingType: result?.BookListingType || book.ListingType || '',
         bookStatus: result?.BookStatus || book.Status || '',
+        DealID: result?.DealID || '',
+        DealStatus: result?.DealStatus || '',
+        OfferedBookID: result?.OfferedBookID || '',
+        OfferedBookTitle: result?.OfferedBookTitle || '',
+        OfferedBookImage: result?.OfferedBookImage || '',
+        OfferedBookAuthor: result?.OfferedBookAuthor || '',
+        OfferedBookCondition: result?.OfferedBookCondition || '',
+        OfferDescription: result?.OfferDescription || '',
         ownerName: book.SellerName || '',
         connectionType: result?.ConnectionIntent || intent, // BUY | EXCHANGE
         intent: result?.ConnectionIntent || intent,
@@ -173,6 +181,19 @@ const BookDetail = () => {
     } finally {
       setAction(null)
     }
+  }
+
+  const openExchangeOffer = () => {
+    if (!userToken) {
+      toast.info('Please log in to request an exchange')
+      navigate('/login', { state: { from: `${location.pathname}/exchange-offer` } })
+      return
+    }
+    if (user?.UserID === book?.SellerID) {
+      toast.error('This is your own listing. You cannot request an exchange with yourself.')
+      return
+    }
+    navigate(`/books/${book.BookID}/exchange-offer`)
   }
 
   const handleDelete = async () => {
@@ -336,7 +357,7 @@ const BookDetail = () => {
                   onClick={() => openConversation('BUY')}
                   className="w-full"
                 >
-                  <ShoppingBag className="w-4 h-4 mr-2" /> CONTACT OWNER
+                  <ShoppingBag className="w-4 h-4 mr-2" /> Request Purchase
                 </Button>
               )}
               {isExchange && (
@@ -344,12 +365,11 @@ const BookDetail = () => {
                   type="button"
                   variant="secondary"
                   size="lg"
-                  loading={action === 'EXCHANGE'}
                   disabled={!!action}
-                  onClick={() => openConversation('EXCHANGE')}
+                  onClick={openExchangeOffer}
                   className="w-full"
                 >
-                  <RefreshCw className="w-4 h-4 mr-2" /> REQUEST EXCHANGE
+                  <RefreshCw className="w-4 h-4 mr-2" /> Request Exchange
                 </Button>
               )}
               {actionError && (

@@ -16,6 +16,7 @@ import Login from '../pages/Login'
 import Register from '../pages/Register'
 import Books from '../pages/Books'
 import BookDetail from '../pages/BookDetail'
+import ExchangeOffer from '../pages/ExchangeOffer'
 import AddBook from '../pages/AddBook'
 import EditBook from '../pages/EditBook'
 import Profile from '../pages/Profile'
@@ -85,6 +86,7 @@ const AppRouter = () => {
           <Route path="report" element={<Report />} />
           <Route path="add-book" element={<AddBook />} />
           <Route path="edit-book/:id" element={<EditBook />} />
+          <Route path="books/:id/exchange-offer" element={<ExchangeOffer />} />
         </Route>
 
         {/* Admin routes */}
