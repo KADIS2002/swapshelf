@@ -1,9 +1,11 @@
+
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   Book,
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  FileText,
   LayoutDashboard,
   LogOut,
   MessageCircle,
@@ -46,6 +48,7 @@ const AdminSidebar = ({ collapsed, onToggle }) => {
             </span>
           )}
         </Link>
+
         <button
           type="button"
           onClick={onToggle}
