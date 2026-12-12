@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { getBookById, startBookConversation, deleteBook } from '../api/endpoints'
+import { getBookById, deleteBook, recordWhatsAppConnection } from '../api/endpoints'
 import { requestNotificationRefresh } from '../contexts/NotificationContext'
 import { useToast } from '../components/common/Toast'
 import BookCover from '../components/common/BookCover'
@@ -9,26 +9,15 @@ import Button from '../components/common/Button'
 import Card from '../components/common/Card'
 import ConditionBadge from '../components/common/ConditionBadge'
 import StatusBadge from '../components/common/StatusBadge'
-import { MapPin, ShoppingBag, RefreshCw, Edit, Trash2 } from 'lucide-react'
+import { MapPin, RefreshCw, Edit, Trash2, MessageCircle } from 'lucide-react'
 import { toObject } from '../utils/normalize'
 
 const Toast = useToast
 
-const chatContextKey = (connectionId) => `swapshelf:chat-context:${connectionId}`
-
-const storeChatContext = (connectionId, context) => {
-  try {
-    window.sessionStorage.setItem(chatContextKey(connectionId), JSON.stringify(context))
-  } catch {
-    // Session storage can be unavailable in private modes; router state is
-    // still passed to the chat page.
-  }
-}
-
-const conversationErrorMessage = (err) => {
-  const raw = String(err?.message || 'Could not open the conversation')
+const whatsAppErrorMessage = (err) => {
+  const raw = String(err?.message || 'Could not open WhatsApp')
   if (/unknown action/i.test(raw)) {
-    return 'Chat is not enabled on the server yet. The Google Apps Script backend needs to be updated and redeployed before Buy or Exchange can open a chat.'
+    return 'WhatsApp connections are not enabled on the server yet. The Google Apps Script backend needs to be redeployed before this button can work.'
   }
   return raw
 }
@@ -65,16 +54,14 @@ const BookDetail = () => {
     }
   }
 
-  const openConversation = async (intent) => {
+  const connectViaWhatsApp = async (connectionType) => {
     setActionError('')
 
     if (!userToken) {
-      toast.info(intent === 'BUY' ? 'Please log in to contact the seller' : 'Please log in to request an exchange')
+      toast.info('Please log in to connect with the owner on WhatsApp')
       navigate('/login', { state: { from: location.pathname } })
       return
     }
-
-    // Never fail silently: explain exactly which context is missing.
     if (!book?.BookID) {
       const message = 'The book is still loading. Please try again in a moment.'
       setActionError(message)
@@ -82,118 +69,62 @@ const BookDetail = () => {
       return
     }
     if (!book.SellerID) {
-      const message = 'This listing has no owner on record, so a chat cannot be opened.'
+      const message = 'This listing has no owner on record, so WhatsApp cannot be opened.'
       setActionError(message)
       toast.error(message)
       return
     }
     if (user?.UserID === book.SellerID) {
-      const message = 'This is your own listing. You cannot start a chat with yourself.'
+      const message = 'This is your own listing. You cannot connect to yourself.'
       setActionError(message)
       toast.error(message)
       return
     }
     if (action) return
+    if (book.OwnerWhatsAppAvailable === false) {
+      const message = 'The owner has not added a valid WhatsApp number yet. Please try another book or check back later.'
+      setActionError(message)
+      toast.error(message)
+      return
+    }
 
-    const currentUserId = user?.UserID || ''
-    const ownerId = book.SellerID
-    const bookId = book.BookID
-    const connectionType = intent === 'BUY' ? 'SALE_ENQUIRY' : 'BOOK_EXCHANGE'
+    // Open the tab while we still have the click gesture; mobile browsers block
+    // window.open after an awaited network call.
+    const popup = typeof window !== 'undefined' ? window.open('', '_blank') : null
+    if (popup) {
+      try {
+        popup.document.title = 'Opening WhatsApp…'
+        popup.document.body.innerHTML = '<p style="font-family:sans-serif;padding:24px;color:#2f3b34">Opening WhatsApp…</p>'
+      } catch {
+        // The about:blank document may be inaccessible in some browsers.
+      }
+    }
 
-    setAction(intent)
+    setAction(connectionType)
     try {
-      console.debug('[BookDetail] Opening book conversation', {
-        currentUserId,
-        ownerId,
-        bookId,
-        connectionType,
-      })
-
-      // The backend finds an existing conversation for this user + book and
-      // reuses it, otherwise it creates one and returns its ConnectionID.
-      // ownerId is a confirmation only: the backend reads ownership from the
-      // book row, so a tampered value is rejected.
-      const result = await startBookConversation({
+      const result = await recordWhatsAppConnection({
         token: userToken,
-        bookId,
-        ownerId,
+        bookId: book.BookID,
         connectionType,
       })
-
-      console.debug('[BookDetail] startBookConversation response', result)
-
-      const connectionId =
-        result?.ConversationID ||
-        result?.ConnectionID ||
-        result?.connectionId ||
-        result?.connection?.ConnectionID
-
-      if (!connectionId) {
-        throw { message: 'The server did not return a conversation ID for this book.' }
-      }
-
-      const context = {
-        conversationId: connectionId,
-        conversationID: connectionId,
-        currentUserId: result?.CurrentUserID || currentUserId,
-        ownerId: result?.OwnerID || ownerId,
-        bookId: result?.BookID || bookId,
-        bookTitle: result?.BookTitle || book.Title,
-        bookImage: result?.BookImage || book.ImageURL || '',
-        bookAuthor: result?.BookAuthor || book.Author || '',
-        bookCondition: result?.BookCondition || book.Condition || '',
-        bookListingType: result?.BookListingType || book.ListingType || '',
-        bookStatus: result?.BookStatus || book.Status || '',
-        DealID: result?.DealID || '',
-        DealStatus: result?.DealStatus || '',
-        OfferedBookID: result?.OfferedBookID || '',
-        OfferedBookTitle: result?.OfferedBookTitle || '',
-        OfferedBookImage: result?.OfferedBookImage || '',
-        OfferedBookAuthor: result?.OfferedBookAuthor || '',
-        OfferedBookCondition: result?.OfferedBookCondition || '',
-        OfferDescription: result?.OfferDescription || '',
-        ownerName: book.SellerName || '',
-        connectionType: result?.ConnectionIntent || intent, // BUY | EXCHANGE
-        intent: result?.ConnectionIntent || intent,
-        isNewConversation: result?.IsNew === true,
-      }
-
-      storeChatContext(connectionId, context)
+      const url = result?.WhatsAppURL
+      if (!url) throw { message: 'The server did not return a WhatsApp link. Please try again.' }
 
       requestNotificationRefresh()
+      toast.success(result?.IsDuplicate ? 'Opening WhatsApp…' : 'WhatsApp connection recorded')
 
-      // Use the project's existing chat route: /messages/:id.
-      navigate(`/messages/${connectionId}`, {
-        state: context,
-      })
+      if (popup) popup.location.href = url
+      else window.location.href = url
     } catch (err) {
-      const message = conversationErrorMessage(err)
-      console.error('[BookDetail] Could not open book conversation', {
-        currentUserId,
-        ownerId,
-        bookId,
-        connectionType,
-        message: err?.message,
-        code: err?.code,
-      })
+      if (popup) {
+        try { popup.close() } catch { /* ignore */ }
+      }
+      const message = whatsAppErrorMessage(err)
       setActionError(message)
       toast.error(message)
     } finally {
       setAction(null)
     }
-  }
-
-  const openExchangeOffer = () => {
-    if (!userToken) {
-      toast.info('Please log in to request an exchange')
-      navigate('/login', { state: { from: `${location.pathname}/exchange-offer` } })
-      return
-    }
-    if (user?.UserID === book?.SellerID) {
-      toast.error('This is your own listing. You cannot request an exchange with yourself.')
-      return
-    }
-    navigate(`/books/${book.BookID}/exchange-offer`)
   }
 
   const handleDelete = async () => {
@@ -251,6 +182,8 @@ const BookDetail = () => {
   const isExchange = listingType.includes('exchange') && isAvailable
   const isOwner = !!user && user.UserID === book.SellerID
   const district = book.SellerDistrict || book.District
+  const offersBoth = isSell && isExchange
+  const whatsAppUnavailable = book.OwnerWhatsAppAvailable === false
 
   return (
     <div className="container-page py-8">
@@ -347,31 +280,51 @@ const BookDetail = () => {
             </div>
           ) : (
             <div className="space-y-3">
+              {offersBoth && (
+                <p className="text-sm text-charcoal/60 font-sans">
+                  This listing is available for both purchase and exchange. Choose how you want to connect:
+                </p>
+              )}
+
+              {whatsAppUnavailable && (
+                <p
+                  role="alert"
+                  className="text-sm text-orange/90 bg-orange/10 border border-orange/30 rounded-xl p-3"
+                >
+                  The owner has not added a valid WhatsApp number yet, so WhatsApp cannot be opened for this listing.
+                </p>
+              )}
+
               {isSell && (
                 <Button
                   type="button"
                   variant="primary"
                   size="lg"
-                  loading={action === 'BUY'}
-                  disabled={!!action}
-                  onClick={() => openConversation('BUY')}
+                  loading={action === 'PURCHASE'}
+                  disabled={!!action || whatsAppUnavailable}
+                  onClick={() => connectViaWhatsApp('PURCHASE')}
                   className="w-full"
                 >
-                  <ShoppingBag className="w-4 h-4 mr-2" /> Request Purchase
+                  <MessageCircle className="w-4 h-4 mr-2" />
+                  Connect via WhatsApp – Purchase
                 </Button>
               )}
+
               {isExchange && (
                 <Button
                   type="button"
                   variant="secondary"
                   size="lg"
-                  disabled={!!action}
-                  onClick={openExchangeOffer}
+                  loading={action === 'EXCHANGE'}
+                  disabled={!!action || whatsAppUnavailable}
+                  onClick={() => connectViaWhatsApp('EXCHANGE')}
                   className="w-full"
                 >
-                  <RefreshCw className="w-4 h-4 mr-2" /> Request Exchange
+                  <RefreshCw className="w-4 h-4 mr-2" />
+                  Connect via WhatsApp – Exchange
                 </Button>
               )}
+
               {actionError && (
                 <p
                   role="alert"
@@ -380,6 +333,7 @@ const BookDetail = () => {
                   {actionError}
                 </p>
               )}
+
               {!isAvailable && (
                 <Button variant="outline" size="lg" disabled className="w-full">
                   This book is no longer available
@@ -393,9 +347,9 @@ const BookDetail = () => {
 
               {(isSell || isExchange) && (
                 <p className="text-xs text-charcoal/50 text-center leading-relaxed">
-                  This opens a private chat with the owner. SwapShelf connects
-                  readers only — payment, delivery, and exchange arrangements
-                  are made directly between you.
+                  WhatsApp opens with a prefilled message. SwapShelf does not handle payment,
+                  delivery, or the exchange itself. All arrangements are made directly between you
+                  and the owner.
                 </p>
               )}
 

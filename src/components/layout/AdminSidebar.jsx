@@ -7,7 +7,7 @@ import {
   FileText,
   LayoutDashboard,
   LogOut,
-  Flag,
+  MessageCircle,
   Users,
 } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
@@ -16,9 +16,9 @@ const navItems = [
   { path: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { path: '/admin/users', label: 'Users', icon: Users },
   { path: '/admin/books', label: 'Books', icon: Book },
+  { path: '/admin/connections', label: 'WhatsApp connections', icon: MessageCircle },
   { path: '/admin/transactions', label: 'Transactions', icon: FileText },
   { path: '/admin/reports', label: 'Reports', icon: FileText },
-  { path: '/admin/conversation-reports', label: 'Conversation reports', icon: Flag },
 ]
 
 const AdminSidebar = ({ collapsed, onToggle }) => {

@@ -1,12 +1,32 @@
-# SwapShelf connection model migration
+# SwapShelf WhatsApp connection model
+
+## What changed
+
+SwapShelf no longer runs an internal chat. Readers open a book, choose **Purchase** or **Exchange** where the listing supports both, and press **Connect via WhatsApp**. The browser opens `https://wa.me/<international-number>?text=<prefilled-message>`; the transaction happens on WhatsApp. SwapShelf only records the contact so the owner can confirm the outcome.
+
+Registration, login, profiles, book upload, admin approval, browsing, and auth are unchanged.
 
 ## Data preservation
 
-The connection migration is additive. `migrateConnectionDatabase()` ensures the existing `BOOKS`, `CONNECTIONS`, `MESSAGES`, `NOTIFICATIONS`, `USER_BLOCKS`, `CONVERSATION_REPORTS`, and `CONNECTION_AUDIT` tabs have their required headers, appending only missing columns. It does not alter book statuses or delete/rewrite `USERS`, `BOOKS`, `ORDERS`, `EXCHANGE`, reports, or legacy notification/message records. Existing transaction rows remain historical records and are not imported as chat connections. The older `CONNECTION_MESSAGES` and `EXCHANGE_NOTIFICATIONS` tabs are retained as legacy data.
+The migration is additive. `migrateConnectionDatabase()` ensures the existing `BOOKS`, `CONNECTIONS`, `MESSAGES`, `NOTIFICATIONS`, `USER_BLOCKS`, `CONVERSATION_REPORTS`, and `CONNECTION_AUDIT` tabs have their required headers, appending only missing columns. It does not alter book statuses or delete/rewrite `USERS`, `BOOKS`, `ORDERS`, `EXCHANGE`, reports, or legacy notification/message records.
+
+WhatsApp contacts reuse the existing `CONNECTIONS` sheet. They are identified by `ConnectionType` = `WHATSAPP_PURCHASE` or `WHATSAPP_EXCHANGE`; the existing deal/chat columns hold the book, owner, interested reader, type, date, and outcome. Owner follow-ups and admin notices reuse `NOTIFICATIONS`. **No new sheet is created.** Older chat/deal rows remain as history and are not imported into the WhatsApp flow.
+
+## WhatsApp contact flow
+
+- `recordWhatsAppConnection` requires a logged-in reader, rejects their own listing, checks the listing type and availability, normalizes the owner's phone to international digits, and returns the `wa.me` URL plus a prefilled message. It writes one `CONNECTIONS` row, notifies active admins, and creates the owner follow-up notification. It never marks the book Sold or Exchanged.
+- Repeated clicks by the same reader for the same book and same intent reuse the pending row, so the owner/admin are not notified twice. After the owner resolves the follow-up, a later click starts a fresh contact record.
+- `getMyConnectionHistory` returns the logged-in reader's contacts (as owner or interested reader), including `MyRole` and `FollowUpPending`.
+- `getOwnerContactFollowUps` lists pending owner confirmations.
+- `confirmWhatsAppDeal` is restricted to the book owner or an active admin. `SOLD`/`EXCHANGED` update `BOOKS.Status`, remove the book from Browse, keep it in My Listings, and notify the interested reader. `NOT_COMPLETED` keeps the book Available and visible.
+- `getAdminConnections` returns the admin connection log and is admin-only.
+- The owner can also answer the follow-up from **My Listings** or the notification panel; the admin can answer it from **Admin → WhatsApp connections**.
+
+Phone normalization accepts a stored Indian 10-digit mobile (`9876543210`), a `+91`/`0091` form, or a deliberately entered international number (8–15 digits). It never guesses a country code for a short/local number, and the owner phone is never exposed in public book payloads — the book detail response only includes `OwnerWhatsAppAvailable`.
 
 ## Rollout
 
-The frontend and the backend must be in sync: the Buy / Exchange buttons only work when the deployed Web App contains the connection actions in this folder.
+The frontend and the backend must be in sync: the Connect via WhatsApp button only works when the deployed Web App contains the WhatsApp actions in this folder.
 
 ### Option A - scripted deploy (recommended)
 
@@ -27,29 +47,29 @@ Requires Node 20+ and a Google account that owns the Apps Script project.
 
    The first run stores the binding in `.clasp.json` (git-ignored). Later runs only need `npm run deploy:backend`.
 
-   The script pushes `Code.gs`, `Connections.gs`, `Exchange.gs`, and `appsscript.json`, creates a new version, and **updates the existing deployment** so the `/exec` URL in `src/api/client.js` keeps working. It then verifies the live API.
+   The script pushes `Code.gs`, `Connections.gs`, `WhatsApp.gs`, `Exchange.gs`, and `appsscript.json`, creates a new version, and **updates the existing deployment** so the `/exec` URL in `src/api/client.js` keeps working. It then verifies the live API. The repository `.claspignore` keeps the paste-ready `backend/dist/SwapShelf.gs` bundle out of `clasp push`, so functions are never uploaded twice.
 
 `backend/appsscript.json` declares Web App access “Anyone” and time zone `Asia/Kolkata`. Timestamps are written with the script time zone, so if the existing project uses a different one, change `timeZone` in that file to match (Apps Script editor → Project Settings → Time zone) before deploying.
 
-4. Run `migrateConnectionDatabase()` once from the Apps Script editor if the connection sheets do not exist yet. It only creates missing connection-related sheets and appends missing headers.
+4. Run `migrateConnectionDatabase()` once from the Apps Script editor if the connection sheets do not exist yet. It only creates missing connection-related sheets and appends missing headers. The WhatsApp write actions also run an additive header guard on first use, so a missed manual migration cannot silently drop `BookTitle`, `ReminderType`, or notification metadata; running the migration is still recommended.
 
 ### Option C - paste one file (no tools)
 
-`npm run build:backend` concatenates the three source files into `backend/dist/SwapShelf.gs` and fails if any function or global is declared twice (Apps Script would silently let the last one win). Paste that whole file over the existing `Code.gs`, keep `Connections.gs` / `Exchange.gs` deleted or unchanged (the bundle already contains them), run `migrateConnectionDatabase()`, then deploy a new version of the existing deployment.
+`npm run build:backend` concatenates the four source files (`Exchange.gs`, `Connections.gs`, `WhatsApp.gs`, `Code.gs`) into `backend/dist/SwapShelf.gs` and fails if any function or global is declared twice (Apps Script would silently let the last one win). Paste that whole file over the existing `Code.gs`, keep the separate `.gs` files deleted or unchanged (the bundle already contains them), run `migrateConnectionDatabase()`, then deploy a new version of the existing deployment.
 
 ### Tests before deploying
 
 ```
-npm run test:backend     # 41 checks against real Code.gs/Connections.gs/Exchange.gs
+npm run test:backend     # 18 checks against real Code.gs/Connections.gs/WhatsApp.gs/Exchange.gs
 npm run build:backend    # single-file build
 $env:BACKEND_BUNDLE='1'; npm run test:backend   # same suite against the bundle
 ```
 
-The suite loads the real backend into a VM with an in-memory Google Sheets fake and drives every call through `doPost`, covering BUY/EXCHANGE creation, reuse, validation, auth, messaging, conversation list fields and cross-user isolation.
+The suite loads the real backend into a VM with an in-memory Google Sheets fake and drives every call through `doPost`. It covers the WhatsApp contact record, international phone normalization, duplicate prevention, owner/admin authorization, Sold/Exchanged/Not-completed outcomes, admin connection history, book approval/browse filtering, and the additive migration.
 
 ### Option B - manual deploy
 
-1. Copy `Code.gs`, `Connections.gs`, and `Exchange.gs` into the existing Apps Script project (or paste `backend/dist/SwapShelf.gs` from Option C).
+1. Copy `Code.gs`, `Connections.gs`, `WhatsApp.gs`, and `Exchange.gs` into the existing Apps Script project (or paste `backend/dist/SwapShelf.gs` from Option C).
 2. Run `migrateConnectionDatabase()` once from the editor.
 3. Deploy → **Manage deployments** → edit the existing deployment (pencil) → Version: **New version** → Deploy. Do not create a new deployment: a new deployment gets a new URL and the published frontend would still call the old one.
 4. Publish the updated Vite frontend (`npm run build`).
@@ -62,30 +82,39 @@ Run the checker:
 npm run check:backend
 ```
 
-It reads the API URL from `src/api/client.js`, compares the live `CONFIG.VERSION` with `backend/Code.gs`, and probes the chat and transaction actions.
+It reads the API URL from `src/api/client.js`, compares the live `CONFIG.VERSION` with `backend/Code.gs`, and probes the WhatsApp connection actions plus the retained legacy transaction actions.
 
-Expected result once the backend is live:
+Expected result once the backend is live (version `3.5.0`):
 
 ```
-  deployed version 3.2.0
-  OK       startBookConversation  action handled -> Authentication required
-  OK       getMyConversations     action handled -> Authentication required
+  deployed version 3.5.0
+  OK       recordWhatsAppConnection  action handled -> Authentication required
+  OK       getMyConnectionHistory    action handled -> Authentication required
+  OK       confirmWhatsAppDeal       action handled -> Authentication required
   ...
-RESULT: all 5 chat actions are live. Buy / Exchange can open a chat.
+RESULT: all 18 required WhatsApp, chat, and transaction actions are live.
 ```
 
-While the deployment is stale it reports `deployed version 1.0.0` and `Unknown action: ...` for all five actions, which is exactly the condition that makes the UI show “Chat is not enabled on the server yet”.
+While the deployment is stale it reports `Unknown action: ...` for the new actions, which is exactly the condition that makes the UI show that WhatsApp connections are not enabled on the server yet.
 
-New interactions write only to `CONNECTIONS`. Messages write only to `MESSAGES`. Clicking **BUY THIS BOOK** or **REQUEST EXCHANGE** calls `startBookConversation`, which opens an accepted private conversation immediately (creating it on first use and reusing the existing thread between the same two users for the same book, updating its intent to the button clicked). Chat read/write actions recheck that the caller is one of the two participants and the connection is accepted. Book availability is controlled by the owner through the listing editor; contacting an owner never changes it automatically.
+### Troubleshooting "WhatsApp connections are not enabled on the server yet"
 
-Book deal requests reuse the existing `CONNECTIONS` sheet. The additive migration appends deal identity, initiation, reservation, owner response (`OwnerResponse`, `OwnerResponseAt`), follow-up, and completion columns there, plus `ReservationDate`, `FollowUpDate`, and `CompletedDate` to `BOOKS`. `DealInitiatedAt` records the deal creation time. `initiateBookDeal` requires an authenticated interested user; `respondToBookDeal` requires the current book owner. Confirming availability records `DealStatus=OWNER_CONFIRMED`, checks book status under the existing script lock, sets the existing `BOOKS.Status` to `Reserved`, and records the response and reservation timestamps. Marking the book unavailable does not reserve it and blocks further requests while it remains unavailable. No new sheet or payment/delivery flow is introduced.
+That message is shown by `src/pages/BookDetail.jsx` only when the live API answers `Unknown action: recordWhatsAppConnection`, meaning the source code has the feature but the **deployment** serving `/exec` does not. It is not an authentication or phone-number error. Fix it by redeploying the existing deployment:
 
-The owner's **My Listings** page shows every listing and its current status. Reserved listings show their age, a status alert from day 5, and an urgent alert from day 7. The owner can mark a listing sold/exchanged (with confirmation), keep negotiating, or make it available again. These are authenticated backend updates. Sold/exchanged books remain in the existing sheets as history and are excluded from active listings. When a deal has an associated buyer, completion changes its deal status to `AWAITING_BUYER_CONFIRMATION` and sends an in-app notification. Buyers use **My Deals** to confirm or report an issue; only the recorded buyer can respond. Confirmation records `BuyerConfirmedAt` and changes the deal to `CONFIRMED`; an issue records its details and timestamp, changes the deal to `DISPUTED`, notifies active admins, and appears in the admin dashboard. A buyer reminder is delivered once after 48 hours if no response is recorded.
+```
+npm run test:backend
+npm run build:backend
+npm run build
+npm run deploy:backend
+npm run check:backend
+```
 
-Reservation reminder history is appended to the existing `NOTIFICATIONS` sheet with `ReminderDealID`, `ReminderType`, `DeliveryStatus`, and `CreatedAt`. The hourly installable trigger writes 24-hour, 3-day, 5-day, and urgent 7-day reminders to the same in-app notification feed that the frontend already polls. It never changes a book's status. `migrateConnectionDatabase()` adds missing columns and installs exactly one reminder trigger (duplicate handler triggers are removed first). After deploying, run `migrateConnectionDatabase()` once from the Apps Script editor and then run `testReservationReminderScheduling()` to check the timing thresholds and confirm that exactly one trigger exists. There is no existing email sender or notification preference setting in this project, so reminders use the existing in-app panel.
+`deploy:backend` prints the live version and every action it probes. It must end with `RESULT: all 18 required WhatsApp, chat, and transaction actions are live.` Confirm the deployment list shows a new version on the same deployment ID as the URL in `src/api/client.js`; do not create a second deployment.
 
-`MESSAGES` stores `MessageID, ConnectionID, SenderID, ReceiverID, Message, CreatedAt, IsRead`. Rows from an older sheet that used a `MessageText` column are still read correctly, and the migration appends the `Message` column without deleting the old one. The API returns both `Message` and `MessageText` for older frontend builds.
+## Legacy notes
 
-Legacy order and central-exchange API routes are no longer exposed. Their sheets and implementation files remain in place for historical preservation. Admin book moderation and user management remain available.
+The old chat/deal routes (`startBookConversation`, `sendMessage`, `getMessages`, `initiateBookDeal`, `respondToBookDeal`, `updateReservedDealStatus`, buyer confirmations, and admin transaction review) still exist in the backend so historical `CONNECTIONS`/`MESSAGES` rows remain readable, but no frontend route or navigation entry uses them. `MESSAGES` still stores `MessageID, ConnectionID, SenderID, ReceiverID, Message, CreatedAt, IsRead`; older rows that used `MessageText` remain readable.
 
-Admin transaction management uses the existing admin token and role checks. It reads deal rows from `CONNECTIONS`, enriches them from `BOOKS` and `USERS`, and includes listing, confirmation, reservation, and dispute statistics in `getDashboardStats`. Admin review notes and timestamps are stored additively on the same connection rows. Listing restoration updates `BOOKS.Status` while retaining the deal row and audit trail; disputed listings cannot be restored until reviewed. No additional sheet is created.
+Reservation reminders for old reserved deals continue to write to `NOTIFICATIONS` through the existing hourly trigger and never change a book's status. New WhatsApp contacts do not reserve books, and their only follow-up is the owner's Sold / Exchanged / Deal-not-completed answer, which is stored on the same `CONNECTIONS` row and in `CONNECTION_AUDIT`.
+
+Legacy order and central-exchange API routes are no longer exposed. Their sheets and implementation files remain in place for historical preservation. Admin book moderation, user management, reports, and the admin transaction log remain available.

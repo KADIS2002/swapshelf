@@ -6,12 +6,13 @@
  *  Request  : POST JSON  { action: "loginUser", token: "...", ...params }
  *  Response : { success: true, message, data }  |  { success: false, error, code }
  *
- *  SwapShelf creates sale/exchange connections and private chat. Users
- *  arrange all actual transactions independently.
+ *  SwapShelf records WhatsApp interest clicks so owners can follow up. Users
+ *  arrange all actual transactions independently on WhatsApp.
  *
  *  Files in this backend:
  *    Code.gs        - core config, routing, auth, users, books, orders, reports
- *    Connections.gs - book conversations, private chat, blocks, moderation
+ *    WhatsApp.gs    - click-to-chat connections, follow-ups, admin connection log
+ *    Connections.gs - legacy conversation/deal helpers retained for old rows
  *    Exchange.gs    - central exchange workflow, courier, inspections, disputes
  * ============================================================================
  */
@@ -19,7 +20,7 @@
 /* ───────────────────────────── CONFIG ───────────────────────────── */
 
 var CONFIG = {
-  VERSION: '3.4.0',
+  VERSION: '3.5.0',
   TOKEN_TTL_SECONDS: 7 * 24 * 60 * 60,
   HASH_ITERATIONS: 500,
   MAX_LOGIN_ATTEMPTS: 5,
@@ -62,7 +63,7 @@ var HEADERS = {
     'RequesterConfirmed', 'OwnerConfirmed', 'RequesterConfirmedAt', 'OwnerConfirmedAt',
     'CompletedAt', 'UpdatedAt', 'DisputeStatus'
   ],
-  CONNECTIONS: ['ConnectionID', 'RequesterID', 'OwnerID', 'BookID', 'OfferedBookID', 'ConnectionType', 'InitialMessage', 'Status', 'CreatedAt', 'UpdatedAt', 'AcceptedAt', 'RejectedAt', 'ClosedAt', 'DealID', 'DealBookID', 'DealOwnerID', 'InterestedUserID', 'DealInitiatedAt', 'ReservationDate', 'DealStatus', 'OwnerResponse', 'OwnerResponseAt', 'DealFollowUpStatus', 'FollowUpDate', 'DealCompletedAt', 'DealOutcome', 'BuyerConfirmationRequestedAt', 'BuyerConfirmedAt', 'BuyerIssueReportedAt', 'BuyerIssueDetails', 'BuyerConfirmationReminderSentAt', 'AdminReviewStatus', 'AdminReviewNotes', 'AdminReviewedAt', 'AdminReviewedByID', 'DealBookReleasedAt', 'OfferedBookReleasedAt'],
+  CONNECTIONS: ['ConnectionID', 'RequesterID', 'OwnerID', 'BookID', 'BookTitle', 'OfferedBookID', 'ConnectionType', 'InitialMessage', 'Status', 'CreatedAt', 'UpdatedAt', 'AcceptedAt', 'RejectedAt', 'ClosedAt', 'DealID', 'DealBookID', 'DealOwnerID', 'InterestedUserID', 'DealInitiatedAt', 'ReservationDate', 'DealStatus', 'OwnerResponse', 'OwnerResponseAt', 'DealFollowUpStatus', 'FollowUpDate', 'DealCompletedAt', 'DealOutcome', 'BuyerConfirmationRequestedAt', 'BuyerConfirmedAt', 'BuyerIssueReportedAt', 'BuyerIssueDetails', 'BuyerConfirmationReminderSentAt', 'AdminReviewStatus', 'AdminReviewNotes', 'AdminReviewedAt', 'AdminReviewedByID', 'DealBookReleasedAt', 'OfferedBookReleasedAt'],
   MESSAGES: ['MessageID', 'ConnectionID', 'SenderID', 'ReceiverID', 'Message', 'CreatedAt', 'IsRead'],
   USER_BLOCKS: ['BlockID', 'BlockerID', 'BlockedUserID', 'CreatedAt'],
   CONVERSATION_REPORTS: ['ReportID', 'ConnectionID', 'ReportedByID', 'ReportedUserID', 'Reason', 'Details', 'Status', 'CreatedAt', 'ReviewedAt', 'ReviewedByID', 'Resolution'],
@@ -193,6 +194,12 @@ var ROUTES = {
   markNotificationRead:     { fn: markNotificationRead,     auth: 'user', write: true },
   markAllNotificationsRead: { fn: markAllNotificationsRead, auth: 'user', write: true },
 
+  // WhatsApp click-to-chat connections (the current contact workflow)
+  recordWhatsAppConnection:  { fn: recordWhatsAppConnection,  auth: 'user', write: true },
+  getMyConnectionHistory:    { fn: getMyConnectionHistory,    auth: 'user' },
+  getOwnerContactFollowUps:  { fn: getOwnerContactFollowUps,  auth: 'user' },
+  confirmWhatsAppDeal:       { fn: confirmWhatsAppDeal,       auth: 'user', write: true },
+
   // admin
   adminLogin:             { fn: adminLogin,             auth: 'public' },
   getDashboardStats:      { fn: getDashboardStats,      auth: 'admin' },
@@ -208,6 +215,7 @@ var ROUTES = {
   getReportedConversation:  { fn: getReportedConversation,  auth: 'admin' },
   resolveConversationReport: { fn: resolveConversationReport, auth: 'admin', write: true },
   getAdminTransactions: { fn: getAdminTransactions, auth: 'admin' },
+  getAdminConnections: { fn: getAdminConnections, auth: 'admin' },
   adminRestoreListing: { fn: adminRestoreListing, auth: 'admin', write: true },
   adminReviewTransaction: { fn: adminReviewTransaction, auth: 'admin', write: true },
 
@@ -828,6 +836,9 @@ function getBookById(p) {
   var out = bookView_(book, usersMap);
   var seller = usersMap[book.SellerID];
   out.SellerDistrict = seller ? seller.District : '';
+  // Expose only whether WhatsApp can be opened; never expose the phone number
+  // in public book payloads.
+  out.OwnerWhatsAppAvailable = !!(seller && normalizeWhatsAppNumber_(seller.Phone));
   return { message: 'Book loaded', data: out };
 }
 
@@ -1031,6 +1042,8 @@ function getDashboardStats(p) {
   checkAdmin(p);
   var users = getSheetData(SHEET.USERS), books = getSheetData(SHEET.BOOKS);
   var connections = getSheetData(SHEET.CONNECTIONS), reports = getSheetData(SHEET.REPORTS);
+  var whatsAppConnections = connections.filter(isWhatsAppConnection_);
+  var pendingWhatsAppFollowUps = whatsAppConnections.filter(function (c) { return c.Status === WHATSAPP_CONNECTION.CONTACTED; }).length;
   var historicalOrders = getSheetData(SHEET.ORDERS), historicalExchanges = getSheetData(SHEET.EXCHANGE);
   var now = Date.now(), reservationsByBook = {};
   connections.forEach(function (deal) {
@@ -1066,6 +1079,11 @@ function getDashboardStats(p) {
       users: { total: users.length, byStatus: countBy_(users, 'Status'), byRole: countBy_(users, 'Role') },
       books: { total: books.length, byStatus: countBy_(books, 'Status') },
       connections: { total: connections.length, byStatus: countBy_(connections, 'Status') },
+      whatsapp: {
+        total: whatsAppConnections.length,
+        pendingFollowUps: pendingWhatsAppFollowUps,
+        byStatus: countBy_(whatsAppConnections, 'Status')
+      },
       buyerConfirmations: {
         total: buyerConfirmationDeals.length,
         byStatus: countBy_(buyerConfirmationDeals, 'DealStatus'),

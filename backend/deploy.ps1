@@ -5,11 +5,11 @@
   existing Web App deployment (keeping the same /exec URL).
 
 .DESCRIPTION
-  The Buy / Exchange chat buttons call the deployed Apps Script Web App. If the
-  deployment is older than this repository, every chat action answers
-  "Unknown action: ..." and no conversation can be opened. This script uploads
-  the current backend code and redeploys the Web App in place, so the URL in
-  src/api/client.js keeps working.
+  The Connect via WhatsApp button and the retained transaction tools call the
+  deployed Apps Script Web App. If the deployment is older than this
+  repository, the WhatsApp actions answer "Unknown action: ..." and no
+  connection can be recorded. This script uploads the current backend code and
+  redeploys the Web App in place, so the URL in src/api/client.js keeps working.
 
 .PARAMETER ScriptId
   Apps Script project ID. Only needed the first time; it is stored in
@@ -35,7 +35,7 @@
 param(
   [string]$ScriptId,
   [string]$DeploymentId,
-  [string]$Description = "SwapShelf chat backend",
+  [string]$Description = "SwapShelf WhatsApp backend",
   [switch]$SkipCheck
 )
 
@@ -251,9 +251,9 @@ if (-not $SkipCheck) {
     Pop-Location
   }
   if ($checkExit -ne 0) {
-    Stop-WithMessage "Deployment finished but the live API still does not expose the chat actions. Check that the deployment above is the one used by src/api/client.js."
+    Stop-WithMessage "Deployment finished but the live API still does not expose the WhatsApp connection actions. Check that the deployment above is the one used by src/api/client.js."
   }
 }
 
 Write-Host ""
-Write-Ok "Backend deployed. Reload the book page and click BUY THIS BOOK / REQUEST EXCHANGE."
+Write-Ok "Backend deployed. Reload a book page and click Connect via WhatsApp."

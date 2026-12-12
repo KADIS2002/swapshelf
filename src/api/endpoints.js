@@ -145,6 +145,21 @@ export const closeConnection = (payload) => call('closeConnection', payload)
 export const blockUser = (payload) => call('blockUser', payload)
 export const reportConversation = (payload) => call('reportConversation', payload)
 
+// ───────────────────── WHATSAPP CONTACT WORKFLOW ─────────────────────
+// Clicking "Connect via WhatsApp" records the interest and returns a wa.me
+// URL. The actual transaction happens on WhatsApp; SwapShelf only tracks it.
+export const recordWhatsAppConnection = (payload) =>
+  call('recordWhatsAppConnection', payload)
+
+export const getMyConnectionHistory = (token) =>
+  call('getMyConnectionHistory', { token })
+
+export const getOwnerContactFollowUps = (token) =>
+  call('getOwnerContactFollowUps', { token })
+
+export const confirmWhatsAppDeal = (payload) =>
+  call('confirmWhatsAppDeal', payload)
+
 // ───────────────────────── ORDERS ─────────────────────────
 export const createOrder = (payload) =>
   call('createOrder', payload)
@@ -207,6 +222,7 @@ export const submitReport = (payload) =>
 export const getDashboardStats = (token) =>
   call('getDashboardStats', { token })
 export const getAdminTransactions = (token) => call('getAdminTransactions', { token })
+export const getAdminConnections = (token) => call('getAdminConnections', { token })
 export const adminRestoreListing = (payload) => call('adminRestoreListing', payload)
 export const adminReviewTransaction = (payload) => call('adminReviewTransaction', payload)
 

@@ -1,16 +1,30 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { getMyBooks, updateBook, updateReservedDealStatus, deleteBook } from '../api/endpoints'
+import {
+  getMyBooks,
+  updateBook,
+  updateReservedDealStatus,
+  deleteBook,
+  getOwnerContactFollowUps,
+  confirmWhatsAppDeal,
+} from '../api/endpoints'
 import { useToast } from '../components/common/Toast'
 import BookCover from '../components/common/BookCover'
 import Skeleton from '../components/common/Skeleton'
 import EmptyState from '../components/common/EmptyState'
 import StatusBadge from '../components/common/StatusBadge'
 import Button from '../components/common/Button'
+import { CheckCircle2, MessageCircle, Repeat2, XCircle } from 'lucide-react'
 import { toList } from '../utils/normalize'
 
 const Toast = useToast
+
+const formatDate = (value) => {
+  if (!value) return ''
+  const date = new Date(String(value).replace(' ', 'T'))
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString()
+}
 
 const reservedAgeDays = (value) => {
   if (!value) return null
@@ -26,6 +40,7 @@ const MyBooks = () => {
   const navigate = useNavigate()
   const { userToken } = useAuth()
   const [books, setBooks] = useState([])
+  const [followUps, setFollowUps] = useState([])
   const [loading, setLoading] = useState(true)
   const [deletingId, setDeletingId] = useState(null)
   const [statusUpdatingId, setStatusUpdatingId] = useState(null)
@@ -42,8 +57,43 @@ const MyBooks = () => {
       setBooks(toList(res, ['books']))
     } catch (err) {
       toast.error(err.message || 'Failed to load your books')
+    }
+    try {
+      const followUpRes = await getOwnerContactFollowUps(userToken)
+      setFollowUps(toList(followUpRes, ['followUps']))
+    } catch {
+      // Follow-ups are optional; an old deployment must not hide My Listings.
+      setFollowUps([])
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleContactDecision = async (contact, decision) => {
+    const label = decision === 'SOLD' ? 'sold' : decision === 'EXCHANGED' ? 'exchanged' : 'not completed'
+    if (['SOLD', 'EXCHANGED'].includes(decision)) {
+      const confirmed = window.confirm(
+        `Mark “${contact.BookTitle}” as ${label}? It will be removed from Browse and kept in My Listings.`,
+      )
+      if (!confirmed) return
+    }
+    setStatusUpdatingId(contact.ConnectionID)
+    try {
+      await confirmWhatsAppDeal({
+        token: userToken,
+        connectionId: contact.ConnectionID,
+        decision,
+      })
+      toast.success(
+        decision === 'NOT_COMPLETED'
+          ? 'Marked as not completed. The book remains available in Browse.'
+          : `Book marked as ${label}.`,
+      )
+      await loadMyBooks()
+    } catch (err) {
+      toast.error(err.message || 'Could not update the book status')
+    } finally {
+      setStatusUpdatingId(null)
     }
   }
 
@@ -120,6 +170,60 @@ const MyBooks = () => {
           Add Book
         </Link>
       </div>
+
+      {followUps.length > 0 && (
+        <div className="mb-8">
+          <div className="flex items-center gap-2 mb-2">
+            <MessageCircle className="w-5 h-5 text-forest" />
+            <h3 className="font-serif font-semibold text-lg text-charcoal">WhatsApp deal follow-ups</h3>
+          </div>
+          <p className="text-sm text-charcoal/55 mb-4">
+            Someone contacted you about these books through WhatsApp. Confirm whether the deal completed so Browse stays accurate.
+          </p>
+          <div className="space-y-3">
+            {followUps.map((contact) => (
+              <div key={contact.ConnectionID} className="bg-white rounded-2xl border border-charcoal/10 p-4 flex flex-col sm:flex-row sm:items-center gap-4">
+                <BookCover imageURL={contact.BookImage} className="w-16 h-20 rounded-xl object-cover shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-charcoal">{contact.BookTitle}</p>
+                  <p className="text-sm text-charcoal/60">
+                    {contact.InterestedUserName} is interested in a {String(contact.ConnectionType || '').toLowerCase()}.
+                  </p>
+                  <p className="text-xs text-charcoal/45 mt-1">
+                    Contacted {formatDate(contact.CreatedAt) || 'recently'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    loading={statusUpdatingId === contact.ConnectionID}
+                    disabled={!!statusUpdatingId}
+                    onClick={() => handleContactDecision(contact, 'SOLD')}
+                  >
+                    <CheckCircle2 className="w-4 h-4 mr-1.5" /> Sold
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!!statusUpdatingId}
+                    onClick={() => handleContactDecision(contact, 'EXCHANGED')}
+                  >
+                    <Repeat2 className="w-4 h-4 mr-1.5" /> Exchanged
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!!statusUpdatingId}
+                    onClick={() => handleContactDecision(contact, 'NOT_COMPLETED')}
+                  >
+                    <XCircle className="w-4 h-4 mr-1.5" /> Not completed
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {books.length === 0 ? (
         <EmptyState

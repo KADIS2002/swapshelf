@@ -38,9 +38,9 @@ const statCards = [
     bg: 'bg-charcoal/10',
   },
   {
-    label: 'Connections',
+    label: 'WhatsApp Contacts',
     icon: MessageCircle,
-    key: 'connections',
+    key: 'whatsapp',
     subKey: 'total',
     color: 'text-forest',
     bg: 'bg-forest/10',
@@ -72,6 +72,7 @@ const statCards = [
 ]
 
 const quickActions = [
+  { label: 'Review WhatsApp Connections', to: '/admin/connections' },
   { label: 'Manage Transactions & Listings', to: '/admin/transactions' },
   { label: 'Approve Pending Books', to: '/admin/books' },
   { label: 'Review Reports', to: '/admin/reports' },
@@ -182,6 +183,13 @@ const AdminDashboard = () => {
                 <p className="text-xs text-charcoal/50 font-sans">
                   Available: {section.byStatus.Available || 0} • Pending:{' '}
                   {section.byStatus.Pending || 0}
+                </p>
+              )}
+              {card.key === 'whatsapp' && (
+                <p className="text-xs text-charcoal/50 font-sans">
+                  Pending follow-up: {section?.pendingFollowUps || 0} • Sold:{' '}
+                  {section?.byStatus?.SOLD || 0} • Exchanged:{' '}
+                  {section?.byStatus?.EXCHANGED || 0}
                 </p>
               )}
               {card.key === 'buyerConfirmations' && section?.byStatus && (

@@ -1,10 +1,15 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, CheckCheck, BookOpen } from 'lucide-react'
-import { useNotifications } from '../contexts/NotificationContext'
+import { Bell, CheckCheck, BookOpen, CheckCircle2, Repeat2, XCircle } from 'lucide-react'
+import { useAuth } from '../contexts/AuthContext'
+import { useNotifications, requestNotificationRefresh } from '../contexts/NotificationContext'
+import { confirmWhatsAppDeal } from '../api/endpoints'
+import { useToast } from '../components/common/Toast'
 import Card from '../components/common/Card'
 import Button from '../components/common/Button'
 import Skeleton from '../components/common/Skeleton'
+
+const Toast = useToast
 
 const typeStyle = {
   ACTION: 'border-l-orange',
@@ -13,14 +18,12 @@ const typeStyle = {
   INFO: 'border-l-forest/40',
 }
 
+const isWhatsAppFollowUp = (notification) =>
+  notification.ReminderType === 'WHATSAPP_FOLLOWUP' ||
+  notification.Title === 'Book deal follow-up'
+
 const notificationTarget = (notification) => {
-  if (notification.Title === 'Buyer confirmation required' || notification.ReminderType === 'BUYER_CONFIRMATION_48H') return '/my-deals'
-  if (notification.ReminderType) return `/messages/${notification.ConnectionID}`
-  if (notification.Title === 'New buying enquiry' || notification.Title === 'New exchange enquiry') return `/messages/${notification.ConnectionID}`
-  if (notification.Title === 'New sale enquiry' || notification.Title === 'New exchange request') return '/connections?tab=received'
-  if (notification.Title === 'Connection rejected') return '/connections?tab=rejected'
-  if (notification.Title === 'Conversation closed' || notification.Title === 'Conversation blocked') return '/connections?tab=closed'
-  if (notification.Title === 'Connection accepted' || notification.Title === 'Conversation ready' || notification.Title === 'New chat message') return `/messages/${notification.ConnectionID}`
+  if (isWhatsAppFollowUp(notification)) return '/my-books'
   return '/connections'
 }
 
@@ -32,9 +35,12 @@ const formatDate = (value) => {
 }
 
 const Notifications = () => {
+  const { userToken } = useAuth()
   const { notifications, unread, loading, error, refresh, markRead, markAllRead } =
     useNotifications()
   const [filter, setFilter] = useState('all')
+  const [updatingId, setUpdatingId] = useState('')
+  const toast = Toast()
 
   const shown = useMemo(
     () =>
@@ -44,6 +50,37 @@ const Notifications = () => {
     [notifications, filter],
   )
 
+  const handleDealDecision = async (notification, decision) => {
+    if (!notification.ConnectionID || !userToken || updatingId) return
+    const label = decision === 'SOLD' ? 'sold' : decision === 'EXCHANGED' ? 'exchanged' : 'not completed'
+    if (['SOLD', 'EXCHANGED'].includes(decision)) {
+      const confirmed = window.confirm(
+        `Mark this book as ${label}? It will be removed from Browse and kept in My Listings.`,
+      )
+      if (!confirmed) return
+    }
+    setUpdatingId(notification.ConnectionID)
+    try {
+      await confirmWhatsAppDeal({
+        token: userToken,
+        connectionId: notification.ConnectionID,
+        decision,
+      })
+      toast.success(
+        decision === 'NOT_COMPLETED'
+          ? 'Marked as not completed. The book remains available.'
+          : `Book marked as ${label}.`,
+      )
+      markRead(notification.NotificationID)
+      requestNotificationRefresh()
+      await refresh()
+    } catch (err) {
+      toast.error(err.message || 'Could not update the book status')
+    } finally {
+      setUpdatingId('')
+    }
+  }
+
   return (
     <div className="container-page py-8 max-w-3xl">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
@@ -52,7 +89,7 @@ const Notifications = () => {
             <Bell className="w-6 h-6 text-forest" /> Notifications
           </h2>
           <p className="text-charcoal/50 text-sm">
-            Updates about your SwapShelf conversations and connection requests.
+            Updates about your listings and WhatsApp connections.
             {unread > 0 ? ` ${unread} unread.` : ''}
           </p>
         </div>
@@ -102,8 +139,8 @@ const Notifications = () => {
           <p className="font-serif font-semibold text-charcoal">
             Nothing here yet
           </p>
-              <p className="text-sm text-charcoal/50">
-                Request updates will appear here.
+          <p className="text-sm text-charcoal/50">
+            Updates about your WhatsApp connections will appear here.
           </p>
         </Card>
       ) : (
@@ -122,14 +159,51 @@ const Notifications = () => {
                   <p className="text-xs text-charcoal/40 mt-1">
                     {formatDate(n.CreatedAt)}
                   </p>
+
+                  {isWhatsAppFollowUp(n) && n.ConnectionID && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        loading={updatingId === n.ConnectionID}
+                        disabled={!!updatingId}
+                        onClick={() => handleDealDecision(n, 'SOLD')}
+                      >
+                        <CheckCircle2 className="w-4 h-4 mr-1.5" /> Sold
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!!updatingId}
+                        onClick={() => handleDealDecision(n, 'EXCHANGED')}
+                      >
+                        <Repeat2 className="w-4 h-4 mr-1.5" /> Exchanged
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!!updatingId}
+                        onClick={() => handleDealDecision(n, 'NOT_COMPLETED')}
+                      >
+                        <XCircle className="w-4 h-4 mr-1.5" /> Deal not completed
+                      </Button>
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  {n.ConnectionID && (
+                  {n.ConnectionID && !isWhatsAppFollowUp(n) && (
                     <Link
                       to={notificationTarget(n)}
                       className="inline-flex items-center gap-1 text-xs font-medium text-forest hover:underline"
                     >
-                      <BookOpen className="w-3.5 h-3.5" /> Open connection
+                      <BookOpen className="w-3.5 h-3.5" /> View connection
+                    </Link>
+                  )}
+                  {isWhatsAppFollowUp(n) && (
+                    <Link
+                      to="/my-books"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-forest hover:underline"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" /> My listings
                     </Link>
                   )}
                   {!n.IsRead && (

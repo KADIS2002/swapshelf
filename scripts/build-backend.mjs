@@ -3,7 +3,7 @@
  * Produces a single paste-ready Apps Script file from the modular backend.
  *
  * Google Apps Script has no imports: every file in the project shares one
- * global scope. That means the three source files can be concatenated into one
+ * global scope. That means the four source files can be concatenated into one
  * Code.gs without changing behaviour, which is handy when the project has to be
  * updated by copy-paste instead of clasp.
  *
@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const root = process.cwd()
-const SOURCES = ['backend/Exchange.gs', 'backend/Connections.gs', 'backend/Code.gs']
+const SOURCES = ['backend/Exchange.gs', 'backend/Connections.gs', 'backend/WhatsApp.gs', 'backend/Code.gs']
 const OUT_DIR = path.join(root, 'backend', 'dist')
 const OUT_FILE = path.join(OUT_DIR, 'SwapShelf.gs')
 

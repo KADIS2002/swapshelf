@@ -16,14 +16,11 @@ import Login from '../pages/Login'
 import Register from '../pages/Register'
 import Books from '../pages/Books'
 import BookDetail from '../pages/BookDetail'
-import ExchangeOffer from '../pages/ExchangeOffer'
 import AddBook from '../pages/AddBook'
 import EditBook from '../pages/EditBook'
 import Profile from '../pages/Profile'
 import MyBooks from '../pages/MyBooks'
-import MyDeals from '../pages/MyDeals'
 import Connections from '../pages/Connections'
-import ConnectionChat from '../pages/ConnectionChat'
 import Notifications from '../pages/Notifications'
 import Report from '../pages/Report'
 import AdminLogin from '../pages/admin/Login'
@@ -31,8 +28,8 @@ import AdminDashboard from '../pages/admin/Dashboard'
 import AdminUsers from '../pages/admin/Users'
 import AdminBooks from '../pages/admin/Books'
 import AdminReports from '../pages/admin/Reports'
-import AdminConversationReports from '../pages/admin/ConversationReports'
 import AdminTransactions from '../pages/admin/Transactions'
+import AdminConnections from '../pages/admin/Connections'
 
 // Layouts
 import PublicLayout from '../components/layout/PublicLayout'
@@ -77,16 +74,11 @@ const AppRouter = () => {
         <Route element={<ProtectedRoute role="user"><UserLayout /></ProtectedRoute>}>
           <Route path="profile" element={<Profile />} />
           <Route path="my-books" element={<MyBooks />} />
-          <Route path="my-deals" element={<MyDeals />} />
           <Route path="connections" element={<Connections />} />
-          <Route path="connections/:id" element={<ConnectionChat />} />
-          <Route path="messages" element={<ConnectionChat />} />
-          <Route path="messages/:id" element={<ConnectionChat />} />
           <Route path="notifications" element={<Notifications />} />
           <Route path="report" element={<Report />} />
           <Route path="add-book" element={<AddBook />} />
           <Route path="edit-book/:id" element={<EditBook />} />
-          <Route path="books/:id/exchange-offer" element={<ExchangeOffer />} />
         </Route>
 
         {/* Admin routes */}
@@ -97,7 +89,7 @@ const AppRouter = () => {
             <Route path="users" element={<AdminUsers />} />
             <Route path="books" element={<AdminBooks />} />
             <Route path="reports" element={<AdminReports />} />
-            <Route path="conversation-reports" element={<AdminConversationReports />} />
+            <Route path="connections" element={<AdminConnections />} />
             <Route path="transactions" element={<AdminTransactions />} />
           </Route>
         </Route>

@@ -1,0 +1,15 @@
+# Never upload the paste-ready single-file bundle next to the modular
+# backend files: every function would be declared twice in Apps Script.
+dist/**
+backend/dist/**
+
+# Docs and local tooling are not Apps Script source.
+**/*.md
+deploy.ps1
+backend/deploy.ps1
+appsscript.json.bak
+backend/appsscript.json.bak
+
+# Dependencies are never uploaded.
+node_modules/**
+**/node_modules/**

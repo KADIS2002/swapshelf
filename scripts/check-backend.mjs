@@ -2,16 +2,18 @@
 /**
  * Backend deployment checker.
  *
- * The Buy / Exchange buttons on the book page can only open a chat when the
- * deployed Google Apps Script Web App actually contains the connection
- * actions. A stale deployment answers `Unknown action: ...` for every one of
- * them, which looks exactly like a frontend bug.
+ * The Connect via WhatsApp button on the book page can only record the contact
+ * (and return a wa.me link) when the deployed Google Apps Script Web App
+ * actually contains the WhatsApp connection actions. A stale deployment answers
+ * `Unknown action: ...` for every one of them, which looks exactly like a
+ * frontend bug.
  *
  * Run this after deploying the backend:
  *
  *   npm run check:backend
  *
- * Exit code 0 means the live deployment understands the conversation actions.
+ * Exit code 0 means the live deployment understands the WhatsApp connection
+ * actions (plus the legacy transaction actions).
  */
 
 import fs from 'node:fs'
@@ -42,6 +44,10 @@ function findRepoVersion() {
 // "unknown action" check; the API should then reject the request for auth or
 // validation. Keep this list aligned with the implemented transaction routes.
 const REQUIRED_ACTIONS = [
+  { action: 'recordWhatsAppConnection', body: { bookId: 'CHECK', connectionType: 'PURCHASE' } },
+  { action: 'getMyConnectionHistory', body: {} },
+  { action: 'getOwnerContactFollowUps', body: {} },
+  { action: 'confirmWhatsAppDeal', body: { connectionId: 'CHECK', decision: 'SOLD' } },
   { action: 'startBookConversation', body: { bookId: 'CHECK', connectionType: 'BUY' } },
   { action: 'getMyConversations', body: {} },
   { action: 'getMessages', body: { connectionId: 'CHECK' } },
@@ -53,6 +59,7 @@ const REQUIRED_ACTIONS = [
   { action: 'getMyBuyerConfirmations', body: {} },
   { action: 'respondToBuyerConfirmation', body: { connectionId: 'CHECK', decision: 'CONFIRM' } },
   { action: 'getAdminTransactions', body: {} },
+  { action: 'getAdminConnections', body: {} },
   { action: 'adminRestoreListing', body: { bookId: 'CHECK' } },
   { action: 'adminReviewTransaction', body: { connectionId: 'CHECK', reviewStatus: 'IN_REVIEW' } },
 ]
@@ -147,7 +154,7 @@ async function main() {
     return
   }
 
-  console.log(`RESULT: all ${rows.length} required chat and transaction actions are live.`)
+  console.log(`RESULT: all ${rows.length} required WhatsApp, chat, and transaction actions are live.`)
 }
 
 main().catch((err) => {

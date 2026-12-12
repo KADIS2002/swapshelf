@@ -4,35 +4,18 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Bell, BookOpen, Home, LogOut, Menu, MessageCircle, ShoppingBag, User, X } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import NotificationBell from './NotificationBell'
-import { getMyConversations } from '../../api/endpoints'
-import { toList } from '../../utils/normalize'
 
 const Navbar = () => {
   const [open, setOpen] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
   const { user, userToken, adminToken, logoutUser, logoutAdmin } = useAuth()
-  const [unreadMessages, setUnreadMessages] = useState(0)
 
   const isAdminArea = location.pathname.startsWith('/admin')
 
   useEffect(() => {
     setOpen(false)
   }, [location.pathname])
-
-  useEffect(() => {
-    if (!userToken) { setUnreadMessages(0); return undefined }
-    let active = true
-    const refreshUnread = async () => {
-      try {
-        const rows = toList(await getMyConversations(userToken), ['conversations'])
-        if (active) setUnreadMessages(rows.reduce((sum, row) => sum + (Number(row.UnreadCount) || 0), 0))
-      } catch { /* Keep the navbar quiet; the Messages page shows API errors. */ }
-    }
-    refreshUnread()
-    const timer = window.setInterval(refreshUnread, 30000)
-    return () => { active = false; window.clearInterval(timer) }
-  }, [userToken])
 
   const handleLogout = () => {
     setOpen(false)
@@ -80,15 +63,8 @@ const Navbar = () => {
                 <Link to="/my-books" className={linkClass('/my-books')}>
                   My Listings
                 </Link>
-                <Link to="/my-deals" className={linkClass('/my-deals')}>
-                  My Deals
-                </Link>
                 <Link to="/connections" className={linkClass('/connections')}>
-                  My Connections
-                </Link>
-                <Link to="/messages" className={`${linkClass('/messages')} inline-flex items-center gap-1.5`}>
-                  Messages
-                  {unreadMessages > 0 && <span className="min-w-5 h-5 rounded-full bg-forest text-white text-[10px] flex items-center justify-center px-1">{unreadMessages > 99 ? '99+' : unreadMessages}</span>}
+                  Connections
                 </Link>
                 <Link to="/notifications" className={linkClass('/notifications')}>
                   Notifications
@@ -205,20 +181,12 @@ const Navbar = () => {
                       <ShoppingBag className="w-4 h-4" /> My Listings
                     </Link>
                     <Link
-                      to="/my-deals"
-                      onClick={() => setOpen(false)}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-charcoal/70 hover:bg-sage hover:text-forest transition-colors font-sans text-sm"
-                    >
-                      <ShoppingBag className="w-4 h-4" /> My Deals
-                    </Link>
-                    <Link
                       to="/connections"
                       onClick={() => setOpen(false)}
                       className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-charcoal/70 hover:bg-sage hover:text-forest transition-colors font-sans text-sm"
                     >
-                      <MessageCircle className="w-4 h-4" /> My Connections
+                      <MessageCircle className="w-4 h-4" /> Connections
                     </Link>
-                    <Link to="/messages" onClick={() => setOpen(false)} className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-charcoal/70 hover:bg-sage hover:text-forest transition-colors font-sans text-sm"><span className="flex items-center gap-3"><MessageCircle className="w-4 h-4" />Messages</span>{unreadMessages > 0 && <span className="rounded-full bg-forest text-white text-[10px] px-1.5 py-0.5">{unreadMessages}</span>}</Link>
                     <Link
                       to="/notifications"
                       onClick={() => setOpen(false)}

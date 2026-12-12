@@ -12,12 +12,10 @@ const typeDot = {
 
 const notificationTarget = (notification) => {
   if (!notification.ConnectionID) return '/notifications'
-  if (notification.Title === 'New buying enquiry' || notification.Title === 'New exchange enquiry') return `/messages/${notification.ConnectionID}`
-  if (notification.Title === 'New sale enquiry' || notification.Title === 'New exchange request') return '/connections?tab=received'
-  if (notification.Title === 'Connection rejected') return '/connections?tab=rejected'
-  if (notification.Title === 'Conversation closed' || notification.Title === 'Conversation blocked') return '/connections?tab=closed'
-  if (notification.Title === 'Connection accepted' || notification.Title === 'Conversation ready' || notification.Title === 'New chat message') return `/messages/${notification.ConnectionID}`
-  return '/connections'
+  if (notification.Title === 'Book deal follow-up') return '/my-books'
+  if (notification.Title === 'Book deal update' || notification.Title === 'Book no longer available') return '/connections'
+  if (notification.Title === 'New WhatsApp connection') return '/admin/connections'
+  return '/notifications'
 }
 
 const timeAgo = (value) => {
