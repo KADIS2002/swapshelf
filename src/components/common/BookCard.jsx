@@ -1,67 +1,58 @@
 import { motion } from 'framer-motion'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Heart, MapPin } from 'lucide-react'
+import { useAuth } from '../../contexts/AuthContext'
+import { useWishlist } from '../../contexts/WishlistContext'
 import BookCover from './BookCover'
 
-const BookCard = ({ book, variant = 'default' }) => {
-  const price = Number(book.Price) || 0
+const BookCard = ({ book }) => {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const { userToken } = useAuth()
+  const { isSaved, toggle } = useWishlist()
+  const saved = isSaved(book.BookID)
   const isSell = String(book.ListingType || '').toLowerCase().includes('sell')
   const isExchange = String(book.ListingType || '').toLowerCase().includes('exchange')
+  const available = !book.Status || book.Status === 'Available'
 
-  return (
-    <motion.div
-      whileHover={{ y: -6 }}
-      className="group cursor-pointer"
-    >
-      <Link to={`/books/${book.BookID}`}>
-        <div className="bg-white rounded-3xl overflow-hidden shadow-soft border border-charcoal/5 transition-all hover:shadow-card h-full flex flex-col">
-          <div className="relative h-64 overflow-hidden">
-            <BookCover
-              imageURL={book.ImageURL}
-              className="w-full h-full object-cover"
-            />
-            <span className="absolute top-3 left-3 bg-forest text-white text-xs font-medium px-2.5 py-1 rounded-lg shadow-sm font-sans">
-              {book.Condition}
-            </span>
-            {book.Status && book.Status !== 'Available' && (
-              <span className="absolute top-3 right-3 bg-charcoal text-white text-xs font-medium px-2.5 py-1 rounded-lg shadow-sm font-sans">
-                {book.Status}
-              </span>
-            )}
-          </div>
-          <div className="p-4 flex-1 flex flex-col">
-            <h3 className="font-serif font-semibold text-charcoal text-lg mb-1 leading-tight">
-              {book.Title}
-            </h3>
-            <p className="text-charcoal/60 text-sm font-sans mb-3">
-              by {book.Author}
-            </p>
-            <div className="flex items-center gap-2 mb-3">
-              <span className="text-forest font-semibold font-sans">
-                {isSell ? `₹${price}` : 'For exchange'}
-              </span>
-              {book.SellerDistrict && (
-                <span className="text-xs text-charcoal/50 font-sans">
-                  • {book.SellerDistrict}
-                </span>
-              )}
-            </div>
-            <div className="flex gap-2">
-              {isSell && (
-                <span className="flex-1 bg-sage text-charcoal/80 text-xs font-medium px-2 py-1.5 rounded-lg text-center border border-charcoal/10">
-                  Sell
-                </span>
-              )}
-              {isExchange && (
-                <span className="flex-1 bg-sage text-charcoal/80 text-xs font-medium px-2 py-1.5 rounded-lg text-center border border-charcoal/10">
-                  Exchange
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
+  const handleWishlist = async (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (!userToken) {
+      navigate('/login', { state: { from: location.pathname } })
+      return
+    }
+    await toggle(book)
+  }
+
+  return <motion.article whileHover={{ y: -4 }} transition={{ duration: 0.22 }} className="book-card group flex h-full flex-col rounded-[18px]">
+    <div className="relative overflow-hidden rounded-t-[18px] bg-cream">
+      <Link to={`/books/${book.BookID}`} aria-label={`View ${book.Title}`} className="block">
+        <BookCover imageURL={book.ImageURL} alt={book.Title} className="book-card-cover"/>
       </Link>
-    </motion.div>
-  )
+      <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-[10px] font-semibold uppercase tracking-[.14em] text-forest shadow-sm backdrop-blur">{book.Condition || 'Pre-loved'}</span>
+      {book.Status && book.Status !== 'Available' && <span className="absolute bottom-3 left-3 rounded-full bg-charcoal/85 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-white">{book.Status}</span>}
+      <button type="button" onClick={handleWishlist} aria-pressed={saved} aria-label={saved ? `Remove ${book.Title} from wishlist` : `Add ${book.Title} to wishlist`} className={`wishlist-heart absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/70 bg-white/90 shadow-sm backdrop-blur ${saved ? 'is-saved' : ''}`}>
+        <Heart className="h-[18px] w-[18px]" fill={saved ? 'currentColor' : 'none'} strokeWidth={1.7}/>
+      </button>
+    </div>
+    <div className="flex min-h-[172px] flex-1 flex-col p-3.5 sm:p-4">
+      <Link to={`/books/${book.BookID}`} className="group/title">
+        <h3 className="line-clamp-2 font-serif text-[17px] font-semibold leading-snug text-forest transition-colors group-hover/title:text-primary sm:text-lg">{book.Title}</h3>
+        <p className="mt-1 truncate text-sm text-ink-muted">by {book.Author}</p>
+      </Link>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <span className="truncate font-semibold text-forest">{isSell ? `\u20B9${Number(book.Price) || 0}` : 'For Exchange'}</span>
+        {book.SellerDistrict && <span className="flex min-w-0 items-center gap-1 truncate text-xs text-ink-muted"><MapPin className="h-3.5 w-3.5 shrink-0"/>{book.SellerDistrict}</span>}
+      </div>
+      <div className="mt-auto flex gap-2 pt-3">
+        {isSell && <Link to={`/books/${book.BookID}`} className={`book-action book-action-buy ${isExchange ? 'flex-1' : 'w-full'}`}>Buy</Link>}
+        {isExchange && <Link to={`/books/${book.BookID}`} className={`book-action book-action-exchange ${isSell ? 'flex-1' : 'w-full'}`}>Exchange</Link>}
+        {!available && <span className="listing-pill listing-pill-muted">Unavailable</span>}
+      </div>
+    </div>
+  </motion.article>
 }
 
 export default BookCard
+

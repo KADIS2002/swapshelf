@@ -227,7 +227,7 @@ const BookDetail = () => {
             <div className="flex flex-wrap gap-2 mb-4">
               <ConditionBadge condition={book.Condition} />
               <span className="px-2 py-1 bg-sage text-charcoal/80 text-xs rounded border border-charcoal/10">
-                {book.ListingType}
+                {String(book.ListingType || '').replace(/sell/gi, 'BUY').replace(/exchange/gi, 'EXCHANGE')}
               </span>
             </div>
             <div className="flex items-center gap-3 text-sm text-charcoal/60 font-sans">
@@ -282,7 +282,7 @@ const BookDetail = () => {
             <div className="space-y-3">
               {offersBoth && (
                 <p className="text-sm text-charcoal/60 font-sans">
-                  This listing is available for both purchase and exchange. Choose how you want to connect:
+                  This listing is available for BUY and EXCHANGE. Choose how you want to connect:
                 </p>
               )}
 
@@ -306,7 +306,7 @@ const BookDetail = () => {
                   className="w-full"
                 >
                   <MessageCircle className="w-4 h-4 mr-2" />
-                  Connect via WhatsApp – Purchase
+                  BUY
                 </Button>
               )}
 
@@ -316,12 +316,18 @@ const BookDetail = () => {
                   variant="secondary"
                   size="lg"
                   loading={action === 'EXCHANGE'}
-                  disabled={!!action || whatsAppUnavailable}
-                  onClick={() => connectViaWhatsApp('EXCHANGE')}
+                  disabled={!!action}
+                  onClick={() => {
+                    if (!userToken) {
+                      navigate('/login', { state: { from: `/exchange-offer/${book.BookID}` } })
+                      return
+                    }
+                    navigate(`/exchange-offer/${book.BookID}`)
+                  }}
                   className="w-full"
                 >
                   <RefreshCw className="w-4 h-4 mr-2" />
-                  Connect via WhatsApp – Exchange
+                  EXCHANGE
                 </Button>
               )}
 
@@ -341,7 +347,7 @@ const BookDetail = () => {
               )}
               {!isSell && !isExchange && isAvailable && (
                 <Button variant="outline" size="lg" disabled className="w-full">
-                  Not available for purchase or exchange
+                  Not available for BUY or EXCHANGE
                 </Button>
               )}
 

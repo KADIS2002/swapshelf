@@ -48,6 +48,8 @@ const REQUIRED_ACTIONS = [
   { action: 'getMyConnectionHistory', body: {} },
   { action: 'getOwnerContactFollowUps', body: {} },
   { action: 'confirmWhatsAppDeal', body: { connectionId: 'CHECK', decision: 'SOLD' } },
+  { action: 'submitWhatsAppExchangeOffer', body: { bookId: 'CHECK', offeredBookIds: ['CHECK'] } },
+  { action: 'selectWhatsAppExchangeBook', body: { connectionId: 'CHECK', offeredBookId: 'CHECK' } },
   { action: 'startBookConversation', body: { bookId: 'CHECK', connectionType: 'BUY' } },
   { action: 'getMyConversations', body: {} },
   { action: 'getMessages', body: { connectionId: 'CHECK' } },

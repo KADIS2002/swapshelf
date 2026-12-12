@@ -147,7 +147,7 @@ const MyBooks = () => {
   if (loading) {
     return (
       <div className="container-page py-12">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
           {Array.from({ length: 9 }).map((_, i) => (
             <Skeleton key={i} className="w-full h-[420px]" />
           ))}
@@ -160,7 +160,7 @@ const MyBooks = () => {
     <div className="container-page py-8">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
         <div>
-          <h2 className="font-serif font-bold text-2xl text-charcoal">My Listings</h2>
+          <h2 className="font-serif font-medium tracking-tight text-forest text-3xl">My Listings</h2>
           <p className="text-charcoal/50 text-sm">Manage every book you have uploaded and update reserved deals.</p>
         </div>
         <Link to="/add-book" className="bg-forest text-white px-6 py-3 rounded-xl font-medium flex items-center gap-2 hover:bg-forest/90 transition-colors">
@@ -234,10 +234,10 @@ const MyBooks = () => {
           actionLabel="Add Your First Book"
         />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
           {books.map((book) => (
-            <div key={book.BookID} className="bg-white rounded-3xl overflow-hidden shadow-soft border border-charcoal/5 hover:shadow-card transition-all">
-              <BookCover imageURL={book.ImageURL} className="w-full h-64 object-cover" />
+            <div key={book.BookID} className="overflow-hidden rounded-[18px] border border-forest/10 bg-white shadow-soft transition duration-300 hover:-translate-y-0.5 hover:shadow-card">
+              <BookCover imageURL={book.ImageURL} className="aspect-[3/4] max-h-[380px] w-full object-cover" />
               <div className="p-4">
                 <div className="flex justify-between items-start mb-2">
                   <h3 className="font-semibold text-charcoal text-lg leading-tight">{book.Title}</h3>
@@ -275,7 +275,7 @@ const MyBooks = () => {
                       : 'For exchange'}
                   </span>
                   <span className="text-xs text-charcoal/50">
-                    {book.ListingType}
+                    {String(book.ListingType || '').replace(/sell/gi, 'BUY').replace(/exchange/gi, 'EXCHANGE')}
                   </span>
                 </div>
                 <div className={`grid ${book.Status === 'Reserved' || book.WaitingForOtherUser ? 'grid-cols-1' : ['Sold', 'Exchanged'].includes(book.Status) ? 'grid-cols-2' : 'grid-cols-3'} gap-2`}>
@@ -316,3 +316,4 @@ const MyBooks = () => {
 }
 
 export default MyBooks
+

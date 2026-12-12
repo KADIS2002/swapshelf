@@ -9,7 +9,7 @@ const Card = ({ className, children, ...props }) => {
   return (
     <div
       className={cn(
-        'bg-white rounded-3xl overflow-hidden shadow-soft border border-charcoal/5 transition-all hover:shadow-card',
+        'bg-white rounded-3xl overflow-hidden shadow-soft border border-forest/10 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-card',
         className,
       )}
       {...props}

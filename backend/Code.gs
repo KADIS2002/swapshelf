@@ -20,7 +20,7 @@
 /* ───────────────────────────── CONFIG ───────────────────────────── */
 
 var CONFIG = {
-  VERSION: '3.6.0',
+  VERSION: '3.8.0',
   TOKEN_TTL_SECONDS: 7 * 24 * 60 * 60,
   HASH_ITERATIONS: 500,
   MAX_LOGIN_ATTEMPTS: 5,
@@ -46,6 +46,7 @@ var SHEET = {
   ADDRESSES: 'EXCHANGE_PRIVATE_ADDRESSES',
   INSPECTIONS: 'EXCHANGE_INSPECTIONS',
   NOTIFICATIONS: 'NOTIFICATIONS',
+  WISHLIST: 'WISHLIST',
   LEGACY_MESSAGES: 'CONNECTION_MESSAGES',
   LEGACY_NOTIFICATIONS: 'EXCHANGE_NOTIFICATIONS',
   DISPUTES: 'EXCHANGE_DISPUTES',
@@ -63,7 +64,7 @@ var HEADERS = {
     'RequesterConfirmed', 'OwnerConfirmed', 'RequesterConfirmedAt', 'OwnerConfirmedAt',
     'CompletedAt', 'UpdatedAt', 'DisputeStatus'
   ],
-  CONNECTIONS: ['ConnectionID', 'RequesterID', 'OwnerID', 'BookID', 'BookTitle', 'OfferedBookID', 'ConnectionType', 'InitialMessage', 'Status', 'CreatedAt', 'UpdatedAt', 'AcceptedAt', 'RejectedAt', 'ClosedAt', 'DealID', 'DealBookID', 'DealOwnerID', 'InterestedUserID', 'DealInitiatedAt', 'ReservationDate', 'DealStatus', 'OwnerResponse', 'OwnerResponseAt', 'DealFollowUpStatus', 'FollowUpDate', 'DealCompletedAt', 'DealOutcome', 'BuyerConfirmationRequestedAt', 'BuyerConfirmedAt', 'BuyerIssueReportedAt', 'BuyerIssueDetails', 'BuyerConfirmationReminderSentAt', 'AdminReviewStatus', 'AdminReviewNotes', 'AdminReviewedAt', 'AdminReviewedByID', 'DealBookReleasedAt', 'OfferedBookReleasedAt'],
+  CONNECTIONS: ['ConnectionID', 'RequesterID', 'OwnerID', 'BookID', 'BookTitle', 'OfferedBookID', 'ConnectionType', 'InitialMessage', 'Status', 'CreatedAt', 'UpdatedAt', 'AcceptedAt', 'RejectedAt', 'ClosedAt', 'DealID', 'DealBookID', 'DealOwnerID', 'InterestedUserID', 'DealInitiatedAt', 'ReservationDate', 'DealStatus', 'OwnerResponse', 'OwnerResponseAt', 'DealFollowUpStatus', 'FollowUpDate', 'DealCompletedAt', 'DealOutcome', 'BuyerConfirmationRequestedAt', 'BuyerConfirmedAt', 'BuyerIssueReportedAt', 'BuyerIssueDetails', 'BuyerConfirmationReminderSentAt', 'AdminReviewStatus', 'AdminReviewNotes', 'AdminReviewedAt', 'AdminReviewedByID', 'DealBookReleasedAt', 'OfferedBookReleasedAt', 'OfferedBookIDs', 'SelectedOfferedBookID'],
   MESSAGES: ['MessageID', 'ConnectionID', 'SenderID', 'ReceiverID', 'Message', 'CreatedAt', 'IsRead'],
   USER_BLOCKS: ['BlockID', 'BlockerID', 'BlockedUserID', 'CreatedAt'],
   CONVERSATION_REPORTS: ['ReportID', 'ConnectionID', 'ReportedByID', 'ReportedUserID', 'Reason', 'Details', 'Status', 'CreatedAt', 'ReviewedAt', 'ReviewedByID', 'Resolution'],
@@ -88,6 +89,7 @@ var HEADERS = {
     'InspectionImageURL', 'InspectedByAdminID', 'InspectedAt'
   ],
   NOTIFICATIONS: ['NotificationID', 'UserID', 'ConnectionID', 'Title', 'Message', 'Type', 'IsRead', 'CreatedAt', 'ReminderDealID', 'ReminderType', 'DeliveryStatus', 'BookID', 'BookTitle'],
+  WISHLIST: ['WishlistID', 'UserID', 'BookID', 'AddedAt'],
   LEGACY_NOTIFICATIONS: ['NotificationID', 'UserID', 'ExchangeID', 'ConnectionID', 'Title', 'Message', 'Type', 'IsRead', 'CreatedAt'],
   LEGACY_MESSAGES: ['MessageID', 'ConnectionID', 'SenderID', 'Message', 'CreatedAt'],
   DISPUTES: [
@@ -103,7 +105,7 @@ var HEADERS = {
 var NON_TEXT_COLUMNS = { BOOKS: ['Price'], ORDERS: ['Amount'] };
 
 var ID_PREFIX = {
-  U: 'USERS', B: 'BOOKS', O: 'ORDERS', E: 'EXCHANGE', CN: 'CONNECTIONS', DL: 'CONNECTIONS', MSG: 'MESSAGES', R: 'REPORTS',
+  U: 'USERS', B: 'BOOKS', O: 'ORDERS', E: 'EXCHANGE', CN: 'CONNECTIONS', DL: 'CONNECTIONS', MSG: 'MESSAGES', R: 'REPORTS', WL: 'WISHLIST',
   N: 'NOTIFICATIONS', NT: 'LEGACY_NOTIFICATIONS', UB: 'USER_BLOCKS', CR: 'CONVERSATION_REPORTS', CA: 'CONNECTION_AUDIT',
   SH: 'SHIPMENTS', AD: 'ADDRESSES', IN: 'INSPECTIONS',
   DP: 'DISPUTES', LG: 'AUDIT'
@@ -171,6 +173,9 @@ var ROUTES = {
   updateBook:          { fn: updateBook,          auth: 'user', write: true },
   deleteBook:          { fn: deleteBook,          auth: 'user', write: true },
   getMyBooks:          { fn: getMyBooks,          auth: 'user' },
+  getMyWishlist:       { fn: getMyWishlist,       auth: 'user' },
+  addToWishlist:       { fn: addToWishlist,       auth: 'user', write: true },
+  removeFromWishlist:  { fn: removeFromWishlist,  auth: 'user', write: true },
   submitReport:        { fn: submitReport,        auth: 'user', write: true },
 
   // Connection requests and private chat
@@ -199,6 +204,8 @@ var ROUTES = {
   getMyConnectionHistory:    { fn: getMyConnectionHistory,    auth: 'user' },
   getOwnerContactFollowUps:  { fn: getOwnerContactFollowUps,  auth: 'user' },
   confirmWhatsAppDeal:       { fn: confirmWhatsAppDeal,       auth: 'user', write: true },
+  submitWhatsAppExchangeOffer: { fn: submitWhatsAppExchangeOffer, auth: 'user', write: true },
+  selectWhatsAppExchangeBook: { fn: selectWhatsAppExchangeBook, auth: 'user', write: true },
 
   // admin
   adminLogin:             { fn: adminLogin,             auth: 'public' },
@@ -324,7 +331,7 @@ function initializeSheets() {
 // Safe additive migration for the connection/chat feature. Run manually once.
 function migrateConnectionDatabase() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var keys = ['BOOKS', 'CONNECTIONS', 'MESSAGES', 'NOTIFICATIONS', 'USER_BLOCKS', 'CONVERSATION_REPORTS', 'CONNECTION_AUDIT'];
+  var keys = ['BOOKS', 'CONNECTIONS', 'MESSAGES', 'NOTIFICATIONS', 'USER_BLOCKS', 'CONVERSATION_REPORTS', 'CONNECTION_AUDIT', 'WISHLIST'];
   keys.forEach(function (key) {
     var name = SHEET[key], headers = HEADERS[key], sheet = ss.getSheetByName(name);
     if (!sheet) {
@@ -933,6 +940,73 @@ function getMyBooks(p) {
 }
 
 /* ───────────────────────── ORDERS ───────────────────────── */
+
+function ensureWishlistSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET.WISHLIST);
+  if (!sheet) sheet = ss.insertSheet(SHEET.WISHLIST);
+  var lastCol = sheet.getLastColumn();
+  var existing = lastCol > 0
+    ? sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (value) { return String(value).trim(); })
+    : [];
+  if (!existing.filter(String).length) {
+    sheet.getRange(1, 1, 1, HEADERS.WISHLIST.length).setValues([HEADERS.WISHLIST]);
+    return sheet;
+  }
+  HEADERS.WISHLIST.forEach(function (header) {
+    if (existing.indexOf(header) >= 0) return;
+    lastCol++;
+    sheet.getRange(1, lastCol).setValue(header);
+    existing.push(header);
+  });
+  return sheet;
+}
+
+function getMyWishlist(p) {
+  var user = validateUser(p);
+  ensureWishlistSheet_();
+  var books = toMap_(getSheetData(SHEET.BOOKS), 'BookID');
+  var users = toMap_(getSheetData(SHEET.USERS), 'UserID');
+  var saved = getSheetData(SHEET.WISHLIST)
+    .filter(function (row) { return String(row.UserID) === String(user.UserID); })
+    .sort(function (a, b) { return b._row - a._row; })
+    .map(function (row) {
+      var book = books[String(row.BookID)];
+      if (!book) return null;
+      var out = bookView_(book, users);
+      out.WishlistID = row.WishlistID;
+      out.AddedAt = row.AddedAt || '';
+      return out;
+    }).filter(Boolean);
+  return { message: 'Wishlist loaded', data: saved };
+}
+
+function addToWishlist(p) {
+  var user = validateUser(p);
+  var book = getBookOrFail_(p.bookId);
+  if (String(book.SellerID) === String(user.UserID)) fail_('You cannot save your own listing.', 400);
+  if (book.Status !== BOOK_STATUS.AVAILABLE || book.ReservedExchangeID) fail_('Only available books can be saved.', 409);
+  ensureWishlistSheet_();
+  var existing = getSheetData(SHEET.WISHLIST).filter(function (row) {
+    return String(row.UserID) === String(user.UserID) && String(row.BookID) === String(book.BookID);
+  })[0];
+  if (existing) return { message: 'Book is already in your wishlist', data: { WishlistID: existing.WishlistID, BookID: book.BookID, AddedAt: existing.AddedAt, IsSaved: true, IsDuplicate: true } };
+  var saved = { WishlistID: generateID('WL'), UserID: user.UserID, BookID: book.BookID, AddedAt: nowStamp_() };
+  appendRecord_(SHEET.WISHLIST, saved);
+  return { message: 'Book added to wishlist', data: { WishlistID: saved.WishlistID, BookID: saved.BookID, AddedAt: saved.AddedAt, IsSaved: true, IsDuplicate: false } };
+}
+
+function removeFromWishlist(p) {
+  var user = validateUser(p);
+  ensureWishlistSheet_();
+  var bookId = str_(p.bookId, 'Book ID', { required: true, max: 40 });
+  var row = getSheetData(SHEET.WISHLIST).filter(function (saved) {
+    return String(saved.UserID) === String(user.UserID) && String(saved.BookID) === bookId;
+  })[0];
+  if (!row) return { message: 'Book is not in your wishlist', data: { BookID: bookId, IsSaved: false } };
+  deleteRecord_(SHEET.WISHLIST, row._row);
+  return { message: 'Book removed from wishlist', data: { BookID: bookId, IsSaved: false } };
+}
 
 function createOrder(p) {
   var buyer = validateUser(p);

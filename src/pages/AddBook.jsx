@@ -14,6 +14,7 @@ const Toast = useToast
 
 const CONDITIONS = ['New', 'Like New', 'Good', 'Fair', 'Poor']
 const LISTING_TYPES = ['Sell', 'Exchange', 'Sell & Exchange']
+const listingLabel = (value) => String(value).replace(/sell/gi, 'BUY').replace(/exchange/gi, 'EXCHANGE')
 const CATEGORIES = [
   'Self-help',
   'Fiction',
@@ -194,7 +195,7 @@ const AddBook = () => {
               >
                 {LISTING_TYPES.map((type) => (
                   <option key={type} value={type}>
-                    {type}
+                    {listingLabel(type)}
                   </option>
                 ))}
               </select>

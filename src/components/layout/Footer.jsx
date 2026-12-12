@@ -1,34 +1,36 @@
+import { BookOpen, Mail } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
-const Footer = () => {
-  return (
-    <footer className="bg-charcoal text-sage/60 border-t border-charcoal/10 mt-auto">
-      <div className="container-page py-10">
-        <div className="flex flex-col md:flex-row justify-between items-center gap-6">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 bg-forest rounded-lg flex items-center justify-center">
-              <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 8.088 9.246 9.131 7.83 10.079a8.131 8.131 0 00-1.696 4.546A10.081 10.081 0 003 20.053c0 2.011.678 3.919 1.849 5.407a10.06 10.06 0 005.614 1.407c3.392 0 6.45-1.665 8.43-4.324a10.05 10.05 0 004.09-2.36c.396-.605.61-1.293.61-1.956v-1.593c0-2-1.094-3.816-2.73-5.06a10.06 10.06 0 00-5.023-2.472c-1.73-.756-3.465-1.01-5.202-.782C5.845 12.88 5 13.971 5 15.876v1.593c0 .663.214 1.351.61 1.956a10.05 10.05 0 004.09 2.36c1.342.473 2.727.71 4.123.71 2.061 0 4.028-.554 5.73-1.485a10.03 10.03 0 005.614-1.407c1.171-1.488 1.849-3.396 1.849-5.407v-1.593c0-1.904-.845-3.996-2.167-5.698" />
-              </svg>
-            </div>
-            <span className="font-serif font-bold text-lg text-white">SwapShelf</span>
-          </div>
-          <div className="flex items-center gap-4 text-sm font-sans">
-            <p>
-              Give Books a Second Chapter. &copy; {new Date().getFullYear()}{' '}
-              SwapShelf
-            </p>
-            <Link
-              to="/admin/login"
-              className="text-sage/40 hover:text-white transition-colors"
-            >
-              Admin
-            </Link>
-          </div>
+const adminEmail = import.meta.env.VITE_ADMIN_EMAIL?.trim()
+
+const Footer = () => <footer className="footer-shell mt-auto px-3 pb-3 pt-10 sm:px-5 sm:pb-5">
+  <div className="glass-footer container-page overflow-hidden">
+    <div className="grid gap-9 px-6 py-9 sm:grid-cols-2 sm:px-9 sm:py-11 lg:grid-cols-[1.35fr_1fr_auto] lg:items-center lg:gap-12 lg:px-12">
+      <div className="transition-transform duration-300 hover:-translate-y-0.5">
+        <Link to="/" className="inline-flex items-center gap-2.5"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gold text-forest shadow-sm"><BookOpen size={20}/></span><span className="font-serif text-2xl font-bold tracking-tight text-white">SwapShelf</span></Link>
+        <p className="mt-3 font-serif italic text-gold">Give Books a Second Chapter.</p>
+        <p className="mt-2 max-w-sm text-sm leading-6 text-white/65">A community for discovering pre-loved books, sharing stories, and finding your next favourite read.</p>
+      </div>
+
+      <div>
+        <h2 className="font-serif text-lg text-white">Explore</h2>
+        <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm text-white/65">
+          <Link className="footer-link" to="/">Home</Link>
+          <Link className="footer-link" to="/books">Browse Books</Link>
+          <Link className="footer-link" to="/register">Share Your Books</Link>
+          <Link className="footer-link" to="/wishlist">Wishlist</Link>
         </div>
       </div>
-    </footer>
-  )
-}
+
+      <div className="flex items-center gap-3 lg:justify-end" aria-label="Contact">
+        {adminEmail ? <a href={`mailto:${adminEmail}`} aria-label="Email SwapShelf admin" title={adminEmail} className="footer-social"><Mail size={18}/></a> : <span aria-label="Admin email is not configured" title="Admin email is not configured" className="footer-social cursor-not-allowed opacity-60"><Mail size={18}/></span>}
+      </div>
+    </div>
+    <div className="flex flex-col gap-2 border-t border-white/10 px-6 py-4 text-xs text-white/50 sm:flex-row sm:items-center sm:justify-between sm:px-9 lg:px-12">
+      <span>© {new Date().getFullYear()} SwapShelf. Stories find new homes.</span>
+      <Link to="/admin/login" className="footer-link">Admin</Link>
+    </div>
+  </div>
+</footer>
 
 export default Footer

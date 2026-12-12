@@ -4,7 +4,6 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
-  FileText,
   LayoutDashboard,
   LogOut,
   MessageCircle,
@@ -17,7 +16,6 @@ const navItems = [
   { path: '/admin/users', label: 'Users', icon: Users },
   { path: '/admin/books', label: 'Books', icon: Book },
   { path: '/admin/connections', label: 'WhatsApp connections', icon: MessageCircle },
-  { path: '/admin/transactions', label: 'Transactions', icon: FileText },
   { path: '/admin/reports', label: 'Reports', icon: FileText },
 ]
 

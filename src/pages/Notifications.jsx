@@ -32,6 +32,8 @@ const isFollowUp = (notification) =>
   notification.ReminderType === 'WHATSAPP_FOLLOWUP' ||
   notification.Title === 'Book deal follow-up'
 
+const isExchangeOffer = (notification) => notification.ReminderType === 'WHATSAPP_EXCHANGE_OFFER'
+
 const KIND = {
   approved: {
     icon: CheckCircle2,
@@ -121,7 +123,7 @@ const Notifications = () => {
   const relevant = useMemo(
     () =>
       notifications
-        .filter((notification) => isApproval(notification) || isRejection(notification) || isFollowUp(notification))
+        .filter((notification) => isApproval(notification) || isRejection(notification) || isFollowUp(notification) || isExchangeOffer(notification))
         .sort((a, b) => timeValue(b.CreatedAt) - timeValue(a.CreatedAt)),
     [notifications],
   )
@@ -171,7 +173,9 @@ const Notifications = () => {
     const kind = kindOf(n)
     const Icon = kind.icon
     const followUp = isFollowUp(n)
+    const exchangeOffer = isExchangeOffer(n)
     const awaitingOwner = followUp && n.ConnectionStatus === 'CONTACTED' && !!n.ConnectionID
+    const whatsappExchange = n.ConnectionType === 'WHATSAPP_EXCHANGE_OFFER'
     const approved = isApproval(n)
 
     return (
@@ -209,14 +213,14 @@ const Notifications = () => {
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {awaitingOwner && (
                 <>
-                  <Button
+                  {!whatsappExchange && <Button
                     size="sm"
                     loading={updatingId === n.ConnectionID}
                     disabled={!!updatingId}
                     onClick={() => handleDealDecision(n, 'SOLD')}
                   >
                     <CheckCircle2 className="w-4 h-4 mr-1.5" /> Sold
-                  </Button>
+                  </Button>}
                   <Button
                     size="sm"
                     variant="outline"
@@ -263,6 +267,12 @@ const Notifications = () => {
                 </Link>
               )}
 
+              {exchangeOffer && (
+                <Link to="/connections" className="inline-flex items-center gap-1 text-xs font-medium text-forest hover:underline">
+                  <MessageCircle className="w-3.5 h-3.5" /> Review exchange offer
+                </Link>
+              )}
+
               {!n.IsRead && (
                 <button
                   type="button"
@@ -283,7 +293,7 @@ const Notifications = () => {
     <div className="container-page py-8 max-w-3xl">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
-          <h2 className="font-serif font-bold text-2xl text-charcoal flex items-center gap-2">
+          <h2 className="font-serif font-medium tracking-tight text-forest text-3xl flex items-center gap-2">
             <Bell className="w-6 h-6 text-forest" /> Notifications
           </h2>
           <p className="text-charcoal/50 text-sm">
@@ -349,3 +359,4 @@ const Notifications = () => {
 }
 
 export default Notifications
+

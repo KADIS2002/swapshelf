@@ -337,7 +337,7 @@ test('health check reports the new backend version', () => {
   const response = context.doGet({ parameter: {} })
   const body = JSON.parse(response.getContent())
   assertEqual(body.data.version, context.CONFIG.VERSION, 'health version')
-  assertEqual(context.CONFIG.VERSION, '3.6.0', 'VERSION constant')
+  assertEqual(context.CONFIG.VERSION, '3.7.0', 'VERSION constant')
 })
 
 test('migration creates CONNECTIONS and MESSAGES with the required columns', () => {
@@ -511,7 +511,7 @@ const waOk = (action, params = {}) => {
 }
 const waDenied = (action, params, code, message) => {
   const response = waApi(action, params)
-  if (response.success) throw new Error(`${action} unexpectedly succeeded`)
+  if (response.success) throw new Error(`${action} unexpectedly succeeded: ${JSON.stringify(response.data)}`)
   if (code) assertEqual(response.code, code, `${action} code`)
   if (message) assertIncludes(response.error, message, `${action} error`)
   return response
@@ -530,6 +530,12 @@ const waListings = [
   { BookID: 'B202', SellerID: 'U202', Title: 'The Pragmatic Programmer', Author: 'Andrew Hunt', Category: 'Technology', Condition: 'Like New', ImageURL: '', ListingType: 'Exchange', Price: 0, Status: 'Available', District: 'Kochi', AddedDate: '2026-01-02', ReservedExchangeID: '', RejectionReason: '' },
   { BookID: 'B203', SellerID: 'U202', Title: 'Refactoring', Author: 'Martin Fowler', Category: 'Technology', Condition: 'Good', ImageURL: '', ListingType: 'Sell & Exchange', Price: 600, Status: 'Available', District: 'Kochi', AddedDate: '2026-01-02', ReservedExchangeID: '', RejectionReason: '' },
   { BookID: 'B204', SellerID: 'U205', Title: 'No Number Book', Author: 'Nobody', Category: 'Fiction', Condition: 'Good', ImageURL: '', ListingType: 'Sell', Price: 100, Status: 'Available', District: 'Kannur', AddedDate: '2026-01-02', ReservedExchangeID: '', RejectionReason: '' },
+  { BookID: 'B205', SellerID: 'U201', Title: 'Reader Book One', Author: 'Reader Author', Category: 'Fiction', Condition: 'Good', ImageURL: 'https://img.test/one.jpg', ListingType: 'Exchange', Price: 0, Status: 'Available', District: 'Kozhikode', AddedDate: '2026-01-02', ReservedExchangeID: '', RejectionReason: '' },
+  { BookID: 'B206', SellerID: 'U201', Title: 'Reader Book Two', Author: 'Reader Author', Category: 'Fiction', Condition: 'Like New', ImageURL: 'https://img.test/two.jpg', ListingType: 'Sell & Exchange', Price: 100, Status: 'Available', District: 'Kozhikode', AddedDate: '2026-01-02', ReservedExchangeID: '', RejectionReason: '' },
+  { BookID: 'B207', SellerID: 'U201', Title: 'Reader Book Three', Author: 'Reader Author', Category: 'Fiction', Condition: 'Fair', ImageURL: 'https://img.test/three.jpg', ListingType: 'Exchange', Price: 0, Status: 'Available', District: 'Kozhikode', AddedDate: '2026-01-02', ReservedExchangeID: '', RejectionReason: '' },
+  { BookID: 'B208', SellerID: 'U205', Title: 'No WhatsApp Exchange', Author: 'Nobody', Category: 'Fiction', Condition: 'Good', ImageURL: '', ListingType: 'Exchange', Price: 0, Status: 'Available', District: 'Kannur', AddedDate: '2026-01-02', ReservedExchangeID: '', RejectionReason: '' },
+  { BookID: 'B209', SellerID: 'U201', Title: 'Reader Book Four', Author: 'Reader Author', Category: 'Fiction', Condition: 'Good', ImageURL: '', ListingType: 'Exchange', Price: 0, Status: 'Available', District: 'Kozhikode', AddedDate: '2026-01-02', ReservedExchangeID: '', RejectionReason: '' },
+  { BookID: 'B210', SellerID: 'U205', Title: 'No Phone Reader Book', Author: 'Nobody', Category: 'Fiction', Condition: 'Good', ImageURL: '', ListingType: 'Exchange', Price: 0, Status: 'Available', District: 'Kannur', AddedDate: '2026-01-02', ReservedExchangeID: '', RejectionReason: '' },
 ]
 waSeed('USERS', wa.HEADERS.USERS, waPeople)
 waSeed('BOOKS', wa.HEADERS.BOOKS, waListings)
@@ -616,7 +622,7 @@ test('[whatsapp] connection requires login and always uses the owner number', ()
   waDenied('recordWhatsAppConnection', { token: waTokens.U201, bookId: 'B204', connectionType: 'PURCHASE' }, 409, 'valid WhatsApp number')
 
   const data = waOk('recordWhatsAppConnection', { token: waTokens.U201, bookId: 'B201', connectionType: 'PURCHASE' })
-  const text = "Hello! I found your book 'Clean Code' on SwapShelf. I am interested in this book for Purchase. Can we discuss further?"
+  const text = "Hello! I found your book 'Clean Code' on SwapShelf. I am interested in buying it. Is it still available?"
   assertEqual(data.WhatsAppURL, `https://wa.me/919876543211?text=${encodeURIComponent(text)}`, 'wa.me link')
   assertEqual(data.IsDuplicate, false, 'first click is not a duplicate')
   assertEqual(waRows('BOOKS').find((row) => row.BookID === 'B201').Status, 'Available', 'WhatsApp click changed the book status')
@@ -649,6 +655,79 @@ test('[whatsapp] repeated clicks do not duplicate the contact or the follow-up',
   assertEqual(followUpCard.BookID, 'B201', 'notification book id')
   assertEqual(followUpCard.BookTitle, 'Clean Code', 'notification book title')
   assertEqual(followUpCard.ConnectionStatus, 'CONTACTED', 'notification connection status')
+})
+
+test('[whatsapp exchange] 1-3 available user books persist and owner alone selects one', () => {
+  waDenied('submitWhatsAppExchangeOffer', { bookId: 'B202', offeredBookIds: ['B205'] }, 401, 'Authentication required')
+  waDenied('submitWhatsAppExchangeOffer', { token: waTokens.U202, bookId: 'B202', offeredBookIds: ['B205'] }, 400, 'own book')
+  waDenied('submitWhatsAppExchangeOffer', { token: waTokens.U201, bookId: 'B202', offeredBookIds: [] }, 400, 'between 1 and 3')
+  waDenied('submitWhatsAppExchangeOffer', { token: waTokens.U201, bookId: 'B202', offeredBookIds: ['B205', 'B206', 'B207', 'B205'] }, 400, 'between 1 and 3')
+  waDenied('submitWhatsAppExchangeOffer', { token: waTokens.U201, bookId: 'B202', offeredBookIds: ['B201'] }, 403, 'belong to you')
+
+  const offer = waOk('submitWhatsAppExchangeOffer', { token: waTokens.U201, bookId: 'B202', offeredBookIds: ['B205', 'B206', 'B207'] })
+  const row = waRows('CONNECTIONS').find((item) => item.ConnectionID === offer.ConnectionID)
+  assert(row, 'exchange connection row missing')
+  assertEqual(row.BookID, 'B202', 'requested book id')
+  assertEqual(row.RequesterID, 'U201', 'requesting user id')
+  assertEqual(row.OwnerID, 'U202', 'owner id')
+  assertEqual(JSON.parse(row.OfferedBookIDs).length, 3, 'offered book IDs')
+  const exchangeMessage = "Hello! I found your book 'The Pragmatic Programmer' on SwapShelf. I would like to exchange it with one of the following books:\n\n1. Reader Book One\n2. Reader Book Two\n3. Reader Book Three\n\nPlease let me know which book you are interested in. Looking forward to discussing the exchange!"
+  assertEqual(offer.WhatsAppURL, `https://wa.me/919876543211?text=${encodeURIComponent(exchangeMessage)}`, 'exchange submit uses the requested owner phone and full offer message')
+  assertEqual(waRows('BOOKS').find((book) => book.BookID === 'B202').Status, 'Available', 'request book was reserved')
+  assert(waRows('NOTIFICATIONS').some((item) => item.ConnectionID === offer.ConnectionID && item.UserID === 'U202' && item.ReminderType === 'WHATSAPP_EXCHANGE_OFFER'), 'owner notification missing')
+  assert(waRows('NOTIFICATIONS').some((item) => item.ConnectionID === offer.ConnectionID && item.UserID === 'U204' && item.Title === 'New WhatsApp exchange offer'), 'admin notification missing')
+  waDenied('selectWhatsAppExchangeBook', { token: waTokens.U203, connectionId: offer.ConnectionID, offeredBookId: 'B205' }, 403, 'Only the requested book owner')
+  waDenied('selectWhatsAppExchangeBook', { token: waTokens.U202, connectionId: offer.ConnectionID, offeredBookId: 'B201' }, 403, 'not included')
+
+  const selection = waOk('selectWhatsAppExchangeBook', { token: waTokens.U202, connectionId: offer.ConnectionID, offeredBookId: 'B206' })
+  const expected = "Hello! I received your exchange offer for 'The Pragmatic Programmer' on SwapShelf. I am interested in your book 'Reader Book Two'. Let's discuss the exchange."
+  assertEqual(selection.WhatsAppURL, `https://wa.me/919876543210?text=${encodeURIComponent(expected)}`, 'requester wa.me link/message')
+  waDenied('selectWhatsAppExchangeBook', { token: waTokens.U202, connectionId: offer.ConnectionID, offeredBookId: 'B207' }, 409, 'already selected')
+  waDenied('submitWhatsAppExchangeOffer', { token: waTokens.U201, bookId: 'B202', offeredBookIds: ['B205'] }, 409, 'already have a pending')
+  assertEqual(waRows('BOOKS').find((book) => book.BookID === 'B206').Status, 'Available', 'selected offered book was changed')
+  const history = waOk('getMyConnectionHistory', { token: waTokens.U202 })
+  const saved = history.find((item) => item.ConnectionID === offer.ConnectionID)
+  assertEqual(saved.ConnectionType, 'EXCHANGE', 'connection type label')
+  assertEqual(saved.OfferedBooks.length, 3, 'history offered book details')
+  assertEqual(saved.SelectedOfferedBookID, 'B206', 'selected book history')
+  const completed = waOk('confirmWhatsAppDeal', { token: waTokens.U202, connectionId: offer.ConnectionID, decision: 'EXCHANGED' })
+  assertEqual(completed.OfferedBookStatus, 'Exchanged', 'selected offered book completion status')
+  assertEqual(waRows('BOOKS').find((book) => book.BookID === 'B202').Status, 'Exchanged', 'requested book completion status')
+  assertEqual(waRows('BOOKS').find((book) => book.BookID === 'B206').Status, 'Exchanged', 'offered book completion status')
+  wa.updateRecord_('BOOKS', waRows('BOOKS').find((book) => book.BookID === 'B202')._row, { Status: 'Available', CompletedDate: '' })
+  wa.updateRecord_('BOOKS', waRows('BOOKS').find((book) => book.BookID === 'B206')._row, { Status: 'Available', CompletedDate: '' })
+})
+
+test('[whatsapp exchange] unavailable offered and requested books are rejected', () => {
+  const offer = waOk('submitWhatsAppExchangeOffer', { token: waTokens.U201, bookId: 'B203', offeredBookIds: ['B205', 'B206'] })
+  const twoBookMessage = "Hello! I found your book 'Refactoring' on SwapShelf. I would like to exchange it with one of the following books:\n\n1. Reader Book One\n2. Reader Book Two\n\nPlease let me know which book you are interested in. Looking forward to discussing the exchange!"
+  assertEqual(offer.WhatsAppURL, `https://wa.me/919876543211?text=${encodeURIComponent(twoBookMessage)}`, 'two-book offer message excludes unselected books')
+  assertEqual(waRows('CONNECTIONS').filter((item) => item.ConnectionID === offer.ConnectionID).length, 1, 'unavailable fixture connection ID')
+  assertEqual(waRows('CONNECTIONS').find((item) => item.ConnectionID === offer.ConnectionID).BookID, 'B203', 'unavailable fixture requested book')
+  assertEqual(JSON.parse(waRows('CONNECTIONS').find((item) => item.ConnectionID === offer.ConnectionID).OfferedBookIDs)[0], 'B205', 'unavailable fixture offer id')
+  const offered = waRows('BOOKS').find((book) => book.BookID === 'B207')
+  wa.updateRecord_('BOOKS', offered._row, { Status: 'Sold' })
+  waDenied('submitWhatsAppExchangeOffer', { token: waTokens.U201, bookId: 'B203', offeredBookIds: ['B207'] }, 409, 'no longer available')
+  const selected = waRows('BOOKS').find((book) => book.BookID === 'B205')
+  wa.updateRecord_('BOOKS', selected._row, { Status: 'Sold' })
+  assertEqual(waRows('BOOKS').find((book) => book.BookID === 'B205').Status, 'Sold', 'fixture offered book availability')
+  waDenied('selectWhatsAppExchangeBook', { token: waTokens.U202, connectionId: offer.ConnectionID, offeredBookId: 'B205' }, 409, 'no longer available')
+  waDenied('submitWhatsAppExchangeOffer', { token: waTokens.U201, bookId: 'B208', offeredBookIds: ['B207'] }, 409, 'no longer available')
+  const missingOwnerNumberCount = waRows('CONNECTIONS').length
+  waDenied('submitWhatsAppExchangeOffer', { token: waTokens.U201, bookId: 'B208', offeredBookIds: ['B209'] }, 409, 'valid WhatsApp number')
+  assertEqual(waRows('CONNECTIONS').length, missingOwnerNumberCount, 'invalid owner number recorded an offer')
+  const noPhoneOffer = waOk('submitWhatsAppExchangeOffer', { token: waTokens.U205, bookId: 'B202', offeredBookIds: ['B210'] })
+  waDenied('selectWhatsAppExchangeBook', { token: waTokens.U202, connectionId: noPhoneOffer.ConnectionID, offeredBookId: 'B210' }, 409, 'valid WhatsApp number')
+  const requested = waRows('BOOKS').find((book) => book.BookID === 'B203')
+  wa.updateRecord_('BOOKS', requested._row, { Status: 'Sold' })
+  waDenied('submitWhatsAppExchangeOffer', { token: waTokens.U201, bookId: 'B203', offeredBookIds: ['B205'] }, 409, 'not available')
+  wa.updateRecord_('BOOKS', requested._row, { Status: 'Available' })
+  waOk('confirmWhatsAppDeal', { token: waTokens.U202, connectionId: offer.ConnectionID, decision: 'NOT_COMPLETED' })
+  waOk('confirmWhatsAppDeal', { token: waTokens.U202, connectionId: noPhoneOffer.ConnectionID, decision: 'NOT_COMPLETED' })
+  ;['B203', 'B205', 'B207'].forEach((id) => {
+    const book = waRows('BOOKS').find((item) => item.BookID === id)
+    wa.updateRecord_('BOOKS', book._row, { Status: 'Available', CompletedDate: '' })
+  })
 })
 
 test('[whatsapp] only the owner or an admin can confirm the deal', () => {
@@ -749,7 +828,7 @@ test('[whatsapp] a live deployment adds missing sheet columns before writing', (
 
 test('[whatsapp] admin dashboard counts WhatsApp contacts separately from legacy rows', () => {
   const stats = waOk('getDashboardStats', { token: waTokens.U204 })
-  assertEqual(stats.whatsapp.total, 4, 'WhatsApp contact total')
+  assertEqual(stats.whatsapp.total, 7, 'WhatsApp contact total')
   assertEqual(stats.whatsapp.pendingFollowUps, 1, 'pending WhatsApp follow-up count')
   assertEqual(stats.whatsapp.byStatus.SOLD, 2, 'sold WhatsApp count')
   assert(stats.connections.total >= stats.whatsapp.total, 'legacy connection total was lost')

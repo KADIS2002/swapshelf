@@ -126,6 +126,9 @@ export const deleteBook = (payload) =>
 
 export const getMyBooks = (token) =>
   call('getMyBooks', { token })
+export const getMyWishlist = (token) => call('getMyWishlist', { token })
+export const addToWishlist = (payload) => call('addToWishlist', payload)
+export const removeFromWishlist = (payload) => call('removeFromWishlist', payload)
 
 export const createConnectionRequest = (payload) => call('createConnectionRequest', payload)
 export const startBookConversation = (payload) => call('startBookConversation', payload)
@@ -150,6 +153,8 @@ export const reportConversation = (payload) => call('reportConversation', payloa
 // URL. The actual transaction happens on WhatsApp; SwapShelf only tracks it.
 export const recordWhatsAppConnection = (payload) =>
   call('recordWhatsAppConnection', payload)
+export const submitWhatsAppExchangeOffer = (payload) => call('submitWhatsAppExchangeOffer', payload)
+export const selectWhatsAppExchangeBook = (payload) => call('selectWhatsAppExchangeBook', payload)
 
 export const getMyConnectionHistory = (token) =>
   call('getMyConnectionHistory', { token })

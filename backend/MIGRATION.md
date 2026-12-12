@@ -2,7 +2,7 @@
 
 ## What changed
 
-SwapShelf no longer runs an internal chat. Readers open a book, choose **Purchase** or **Exchange** where the listing supports both, and press **Connect via WhatsApp**. The browser opens `https://wa.me/<international-number>?text=<prefilled-message>`; the transaction happens on WhatsApp. SwapShelf only records the contact so the owner can confirm the outcome.
+SwapShelf no longer runs an internal chat. Readers can choose **BUY** or **EXCHANGE** where the listing supports each. BUY records a WhatsApp contact and opens the owner's number; EXCHANGE first records an offer of 1–3 of the reader's approved, available exchange listings. The owner selects one offered book, then opens WhatsApp with the requester. The transaction itself is arranged on WhatsApp.
 
 Registration, login, profiles, book upload, admin approval, browsing, and auth are unchanged.
 
@@ -12,11 +12,16 @@ The migration is additive. `migrateConnectionDatabase()` ensures the existing `B
 
 WhatsApp contacts reuse the existing `CONNECTIONS` sheet. They are identified by `ConnectionType` = `WHATSAPP_PURCHASE` or `WHATSAPP_EXCHANGE`; the existing deal/chat columns hold the book, owner, interested reader, type, date, and outcome. Owner follow-ups and admin notices reuse `NOTIFICATIONS`. **No new sheet is created.** Older chat/deal rows remain as history and are not imported into the WhatsApp flow.
 
+Multi-book offers use `ConnectionType` = `WHATSAPP_EXCHANGE_OFFER` and the additive `OfferedBookIDs` column, containing a JSON array of 1–3 BookIDs. `SelectedOfferedBookID` stores the owner's single choice. Existing `OfferedBookID` remains populated with the first offered ID and then the owner's selection for compatibility. `migrateConnectionDatabase()` or the live schema guard adds the two columns without changing existing rows. Offer notifications reuse `NOTIFICATIONS` and transition to the existing WhatsApp follow-up after owner selection.
+
 Book moderation notifications also reuse `NOTIFICATIONS`: `ReminderType = BOOK_APPROVAL | BOOK_REJECTION` with `BookID` and `BookTitle` snapshotted so the cover and listing link still work after rejection. The migration appends those two columns when missing.
 
 ## WhatsApp contact flow
 
-- `recordWhatsAppConnection` requires a logged-in reader, rejects their own listing, checks the listing type and availability, normalizes the owner's phone to international digits, and returns the `wa.me` URL plus a prefilled message. It writes one `CONNECTIONS` row, notifies active admins, and creates the owner follow-up notification. It never marks the book Sold or Exchanged.
+- `recordWhatsAppConnection` requires a logged-in reader, rejects their own listing, checks the listing type and availability, normalizes the owner's phone to international digits, and returns the `wa.me` URL plus a prefilled message. BUY messages identify the book and ask whether it is still available. It writes one `CONNECTIONS` row and never marks the book Sold or Exchanged.
+- `submitWhatsAppExchangeOffer` requires 1–3 unique, available, exchange-listed books owned by the requester, an available exchange listing owned by another user, and a valid owner's WhatsApp number. It stores the offer in one `CONNECTIONS` row, notifies the owner and active admins, and returns a wa.me link containing the requested book and all offered titles. The frontend opens WhatsApp only after the backend confirms the save. No book is reserved.
+- `selectWhatsAppExchangeBook` is restricted to the requested book owner, accepts only a book from the stored offer, revalidates both listings and returns a WhatsApp link to the requester's normalized number. The owner can select only one preferred book.
+- `confirmWhatsAppDeal` remains the outcome follow-up. Confirming an exchange offer as Exchanged updates both the requested book and the owner's selected offered book. Not completed leaves both available.
 - Repeated clicks by the same reader for the same book and same intent reuse the pending row, so the owner/admin are not notified twice. After the owner resolves the follow-up, a later click starts a fresh contact record.
 - `getMyConnectionHistory` returns the logged-in reader's contacts (as owner or interested reader), including `MyRole` and `FollowUpPending`.
 - `getOwnerContactFollowUps` lists pending owner confirmations.
@@ -63,12 +68,12 @@ Requires Node 20+ and a Google account that owns the Apps Script project.
 ### Tests before deploying
 
 ```
-npm run test:backend     # 19 checks against real Code.gs/Connections.gs/WhatsApp.gs/Exchange.gs
+npm run test:backend     # 21 checks against real Code.gs/Connections.gs/WhatsApp.gs/Exchange.gs
 npm run build:backend    # single-file build
 $env:BACKEND_BUNDLE='1'; npm run test:backend   # same suite against the bundle
 ```
 
-The suite loads the real backend into a VM with an in-memory Google Sheets fake and drives every call through `doPost`. It covers the WhatsApp contact record, international phone normalization, duplicate prevention, owner/admin authorization, Sold/Exchanged/Not-completed outcomes, approval/rejection owner notifications, notification retrieval, admin connection history, book approval/browse filtering, and the additive migration.
+The suite loads the real backend into a VM with an in-memory Google Sheets fake and drives every call through `doPost`. It covers BUY WhatsApp contacts, exchange offers with 1–3 books, stale-book availability checks, owner-only selection, international phone normalization, duplicate prevention, Sold/Exchanged/Not-completed outcomes, approval/rejection owner notifications, notification retrieval, admin connection history, book approval/browse filtering, and the additive migration.
 
 ### Option B - manual deploy
 
@@ -87,15 +92,15 @@ npm run check:backend
 
 It reads the API URL from `src/api/client.js`, compares the live `CONFIG.VERSION` with `backend/Code.gs`, and probes the WhatsApp connection actions plus the retained legacy transaction actions.
 
-Expected result once the backend is live (version `3.6.0`):
+Expected result once the backend is live (version `3.7.0`):
 
 ```
-  deployed version 3.6.0
+  deployed version 3.7.0
   OK       recordWhatsAppConnection  action handled -> Authentication required
   OK       getMyConnectionHistory    action handled -> Authentication required
   OK       confirmWhatsAppDeal       action handled -> Authentication required
   ...
-RESULT: all 18 required WhatsApp, chat, and transaction actions are live.
+RESULT: all 20 required WhatsApp, chat, and transaction actions are live.
 ```
 
 While the deployment is stale it reports `Unknown action: ...` for the new actions, which is exactly the condition that makes the UI show that WhatsApp connections are not enabled on the server yet.
@@ -112,7 +117,7 @@ npm run deploy:backend
 npm run check:backend
 ```
 
-`deploy:backend` prints the live version and every action it probes. It must end with `RESULT: all 18 required WhatsApp, chat, and transaction actions are live.` Confirm the deployment list shows a new version on the same deployment ID as the URL in `src/api/client.js`; do not create a second deployment.
+`deploy:backend` prints the live version and every action it probes. It must end with `RESULT: all 20 required WhatsApp, chat, and transaction actions are live.` Confirm the deployment list shows a new version on the same deployment ID as the URL in `src/api/client.js`; do not create a second deployment.
 
 ## Legacy notes
 

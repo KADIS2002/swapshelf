@@ -1,23 +1,46 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Bell, BookOpen, Home, LogOut, Menu, MessageCircle, ShoppingBag, User, X } from 'lucide-react'
+import { Bell, BookOpen, Heart, Home, LogOut, Menu, MessageCircle, ShoppingBag, UserRound, X } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
+import { useWishlist } from '../../contexts/WishlistContext'
 
 const Navbar = () => {
   const [open, setOpen] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
-  const { user, userToken, adminToken, logoutUser, logoutAdmin } = useAuth()
+  const { userToken, adminToken, logoutUser, logoutAdmin } = useAuth()
+  const { count: wishlistCount } = useWishlist()
+  const [profileOpen, setProfileOpen] = useState(false)
+  const profileMenuRef = useRef(null)
+  const mobileProfileMenuRef = useRef(null)
 
   const isAdminArea = location.pathname.startsWith('/admin')
 
   useEffect(() => {
     setOpen(false)
+    setProfileOpen(false)
   }, [location.pathname])
+
+  useEffect(() => {
+    if (!profileOpen) return undefined
+    const closeOnOutsideClick = (event) => {
+      if (!profileMenuRef.current?.contains(event.target) && !mobileProfileMenuRef.current?.contains(event.target)) setProfileOpen(false)
+    }
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setProfileOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [profileOpen])
 
   const handleLogout = () => {
     setOpen(false)
+    setProfileOpen(false)
 
     if (isAdminArea && adminToken) {
       logoutAdmin()
@@ -37,26 +60,25 @@ const Navbar = () => {
 
   const linkClass = (path) =>
     (path === '/' ? location.pathname === '/' : location.pathname === path || location.pathname.startsWith(`${path}/`))
-      ? 'text-forest font-medium font-sans text-sm'
-      : 'text-charcoal/60 hover:text-forest transition-colors font-sans text-sm'
+      ? 'text-gold font-medium font-sans text-sm'
+      : 'text-white/80 hover:text-cream transition-colors duration-200 font-sans text-sm'
 
   return (
     <>
-      <nav className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-charcoal/5">
-        <div className="container-page flex items-center justify-between h-16">
+      <nav className="sticky top-0 z-50 px-3 pt-3 transition-all duration-300 sm:px-5 sm:pt-4">
+        <div className="glass-header container-page flex h-[68px] items-center justify-between px-4 sm:h-[74px] sm:px-6">
           <Link to="/" className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-forest rounded-lg flex items-center justify-center">
-              <BookOpen className="w-5 h-5 text-white" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gold shadow-sm">
+              <BookOpen className="w-5 h-5 text-forest" />
             </div>
-            <span className="flex flex-col"><span className="font-serif font-bold text-xl text-charcoal tracking-tight leading-tight">SwapShelf</span><span className="hidden sm:block text-[10px] text-charcoal/45">Give Books a Second Chapter.</span></span>
+            <span className="font-serif font-bold text-xl tracking-tight leading-tight text-white">SwapShelf</span>
           </Link>
 
-          <div className="hidden md:flex items-center gap-6">
+          <div className="hidden items-center gap-5 lg:flex">
             <Link to="/" className={linkClass('/')}>Home</Link>
             <Link to="/books" className={linkClass('/books')}>
               Browse Books
             </Link>
-
             {userToken && (
               <>
                 <Link to="/my-books" className={linkClass('/my-books')}>
@@ -68,11 +90,25 @@ const Navbar = () => {
                 <Link to="/notifications" className={linkClass('/notifications')}>
                   Notifications
                 </Link>
-                <Link to="/profile" className={linkClass('/profile')}>
-                  {user?.Name ? user.Name.split(' ')[0] : 'Profile'}
-                </Link>
               </>
             )}
+
+            <Link to="/wishlist" className={`glass-nav-icon relative inline-flex h-10 w-10 items-center justify-center rounded-full ${linkClass('/wishlist')}`} aria-label={`Wishlist${wishlistCount ? `, ${wishlistCount} saved books` : ''}`}>
+              <Heart className="h-[19px] w-[19px] transition-transform duration-200 group-hover:scale-110" strokeWidth={1.7}/>
+              {wishlistCount > 0 && <span className="absolute right-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[9px] font-bold text-forest">{wishlistCount > 9 ? '9+' : wishlistCount}</span>}
+            </Link>
+
+            {userToken && <div className="relative" ref={profileMenuRef}>
+              <button type="button" onClick={() => setProfileOpen((current) => !current)} aria-label="Open profile menu" aria-haspopup="menu" aria-expanded={profileOpen} className={`glass-nav-icon inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors ${location.pathname.startsWith('/profile') || profileOpen ? 'text-gold' : 'text-white/80 hover:text-cream'}`}>
+                <UserRound className="h-[19px] w-[19px]" strokeWidth={1.7}/>
+              </button>
+              <AnimatePresence>
+                {profileOpen && <motion.div role="menu" initial={{ opacity: 0, y: -6, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -4, scale: .98 }} transition={{ duration: .15 }} className="absolute right-0 top-[calc(100%+10px)] z-[80] w-48 origin-top-right rounded-2xl border border-forest/10 bg-white p-2 shadow-card">
+                  <Link role="menuitem" to="/profile" onClick={() => setProfileOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-forest transition-colors hover:bg-sage/60"><UserRound className="h-4 w-4"/>My Profile</Link>
+                  <button role="menuitem" type="button" onClick={handleLogout} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-charcoal/70 transition-colors hover:bg-red-50 hover:text-red-700"><LogOut className="h-4 w-4"/>Logout</button>
+                </motion.div>}
+              </AnimatePresence>
+            </div>}
 
             {adminToken && (
               <Link
@@ -83,10 +119,10 @@ const Navbar = () => {
               </Link>
             )}
 
-            {userToken || adminToken ? (
+            {adminToken && !userToken ? (
               <button
                 onClick={handleLogout}
-                className="text-charcoal/60 hover:text-red-600 transition-colors"
+                className="text-white/75 transition-colors hover:text-gold"
                 title="Log out"
                 aria-label="Log out"
               >
@@ -94,12 +130,12 @@ const Navbar = () => {
               </button>
             ) : (
               <>
-                <Link to="/login" className={linkClass('/login')}>
+              <Link to="/login" className={linkClass('/login')}>
                   Login
                 </Link>
                 <Link
                   to="/register"
-                  className="bg-forest text-white px-5 py-2 rounded-xl font-medium text-sm hover:bg-forest/90 transition-colors"
+                  className="rounded-xl border border-gold/50 bg-gold px-5 py-2 text-sm font-semibold text-forest transition-colors hover:bg-cream"
                 >
                   Join
                 </Link>
@@ -107,10 +143,23 @@ const Navbar = () => {
             )}
           </div>
 
-          <div className="md:hidden flex items-center gap-2">
+          <div className="flex items-center gap-1 lg:hidden">
+            <Link to="/wishlist" className="glass-nav-icon group relative flex h-10 w-10 items-center justify-center rounded-full text-white/85" aria-label={`Wishlist${wishlistCount ? `, ${wishlistCount} saved books` : ''}`}>
+              <Heart className="h-[19px] w-[19px] transition-transform duration-200 group-hover:scale-110 group-hover:text-gold" strokeWidth={1.7}/>
+              {wishlistCount > 0 && <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[9px] font-bold text-forest">{wishlistCount > 9 ? '9+' : wishlistCount}</span>}
+            </Link>
+            {userToken && <div className="relative" ref={mobileProfileMenuRef}>
+              <button type="button" onClick={() => setProfileOpen((current) => !current)} aria-label="Open profile menu" aria-haspopup="menu" aria-expanded={profileOpen} className="glass-nav-icon flex h-10 w-10 items-center justify-center rounded-full text-white/85 transition hover:text-gold"><UserRound className="h-[19px] w-[19px]" strokeWidth={1.7}/></button>
+              <AnimatePresence>
+                {profileOpen && <motion.div role="menu" initial={{ opacity: 0, y: -6, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -4, scale: .98 }} transition={{ duration: .15 }} className="absolute right-0 top-[calc(100%+10px)] z-[80] w-48 origin-top-right rounded-2xl border border-forest/10 bg-white p-2 shadow-card">
+                  <Link role="menuitem" to="/profile" onClick={() => setProfileOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-forest transition-colors hover:bg-sage/60"><UserRound className="h-4 w-4"/>My Profile</Link>
+                  <button role="menuitem" type="button" onClick={handleLogout} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-charcoal/70 transition-colors hover:bg-red-50 hover:text-red-700"><LogOut className="h-4 w-4"/>Logout</button>
+                </motion.div>}
+              </AnimatePresence>
+            </div>}
             <button
               type="button"
-              className="text-charcoal"
+              className="glass-nav-icon flex h-10 w-10 items-center justify-center rounded-full text-white/85 transition hover:text-gold"
               onClick={() => setOpen(true)}
               aria-label="Open menu"
             >
@@ -135,66 +184,67 @@ const Navbar = () => {
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-              className="fixed inset-y-0 right-0 z-[70] w-full max-w-xs bg-white shadow-card border-l border-charcoal/5"
+              className="fixed inset-y-0 right-0 z-[70] w-full max-w-xs border-l border-white/15 bg-forest/95 text-white shadow-card backdrop-blur-2xl"
             >
-              <div className="flex items-center justify-between p-6 border-b border-charcoal/5">
+              <div className="flex items-center justify-between border-b border-white/10 p-6">
                 <Link to="/" onClick={() => setOpen(false)} className="flex items-center gap-2">
-                  <div className="w-7 h-7 bg-forest rounded-lg flex items-center justify-center">
-                    <BookOpen className="w-4 h-4 text-white" />
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gold">
+                    <BookOpen className="h-4 w-4 text-forest" />
                   </div>
-                  <span className="font-serif font-bold text-lg text-charcoal">
+                  <span className="font-serif text-lg font-bold text-white">
                     SwapShelf
                   </span>
                 </Link>
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
-                  className="text-charcoal/60 hover:text-charcoal"
+                  className="text-white/70 hover:text-gold"
                   aria-label="Close menu"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="p-6 space-y-4">
-                <Link to="/" onClick={() => setOpen(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-charcoal/70 hover:bg-sage hover:text-forest transition-colors font-sans text-sm"><Home className="w-4 h-4" />Home</Link>
+              <div className="space-y-4 p-6">
+                <Link to="/" onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-sans text-sm text-white/80 transition-colors hover:bg-white/10 hover:text-gold"><Home className="h-4 w-4" />Home</Link>
                 <Link
                   to="/books"
                   onClick={() => setOpen(false)}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-charcoal/70 hover:bg-sage hover:text-forest transition-colors font-sans text-sm"
+                  className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-sans text-sm text-white/80 transition-colors hover:bg-white/10 hover:text-gold"
                 >
                   <BookOpen className="w-4 h-4" /> Browse Books
                 </Link>
 
                 {userToken && (
                   <>
+                <Link to="/wishlist" onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-white/80 transition hover:bg-white/10 hover:text-gold"><Heart className="h-4 w-4"/>Wishlist {wishlistCount > 0 && <span className="ml-auto rounded-full bg-gold px-2 py-0.5 text-xs font-semibold text-forest">{wishlistCount}</span>}</Link>
                     <Link
                       to="/my-books"
                       onClick={() => setOpen(false)}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-charcoal/70 hover:bg-sage hover:text-forest transition-colors font-sans text-sm"
+                      className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-sans text-sm text-white/80 transition-colors hover:bg-white/10 hover:text-gold"
                     >
                       <ShoppingBag className="w-4 h-4" /> My Listings
                     </Link>
                     <Link
                       to="/connections"
                       onClick={() => setOpen(false)}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-charcoal/70 hover:bg-sage hover:text-forest transition-colors font-sans text-sm"
+                      className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-sans text-sm text-white/80 transition-colors hover:bg-white/10 hover:text-gold"
                     >
                       <MessageCircle className="w-4 h-4" /> Connections
                     </Link>
                     <Link
                       to="/notifications"
                       onClick={() => setOpen(false)}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-charcoal/70 hover:bg-sage hover:text-forest transition-colors font-sans text-sm"
+                      className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-sans text-sm text-white/80 transition-colors hover:bg-white/10 hover:text-gold"
                     >
                       <Bell className="w-4 h-4" /> Notifications
                     </Link>
                     <Link
                       to="/profile"
                       onClick={() => setOpen(false)}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-charcoal/70 hover:bg-sage hover:text-forest transition-colors font-sans text-sm"
+                      className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-sans text-sm text-white/80 transition-colors hover:bg-white/10 hover:text-gold"
                     >
-                      <User className="w-4 h-4" /> Profile
+                      <UserRound className="w-4 h-4" /> Profile
                     </Link>
                   </>
                 )}
@@ -203,32 +253,32 @@ const Navbar = () => {
                   <Link
                     to="/admin/dashboard"
                     onClick={() => setOpen(false)}
-                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-charcoal/70 hover:bg-sage hover:text-forest transition-colors font-sans text-sm"
+                    className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-sans text-sm text-white/80 transition-colors hover:bg-white/10 hover:text-gold"
                   >
-                    <User className="w-4 h-4" /> Admin Dashboard
+                    <UserRound className="w-4 h-4" /> Admin Dashboard
                   </Link>
                 )}
 
                 {userToken || adminToken ? (
                   <button
                     onClick={handleLogout}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-red-600 hover:bg-red-50 transition-colors font-sans text-sm"
+                    className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 font-sans text-sm text-red-200 transition-colors hover:bg-red-500/15 hover:text-white"
                   >
                     <LogOut className="w-4 h-4" /> Logout
                   </button>
                 ) : (
-                  <div className="pt-2 border-t border-charcoal/5 space-y-3">
+                  <div className="space-y-3 border-t border-white/10 pt-2">
                     <Link
                       to="/login"
                       onClick={() => setOpen(false)}
-                      className="flex items-center justify-center px-3 py-2.5 rounded-xl border border-charcoal/20 text-charcoal font-medium font-sans text-sm"
+                      className="flex items-center justify-center rounded-xl border border-white/20 px-3 py-2.5 font-sans text-sm font-medium text-white"
                     >
                       Login
                     </Link>
                     <Link
                       to="/register"
                       onClick={() => setOpen(false)}
-                      className="flex items-center justify-center px-3 py-2.5 rounded-xl bg-forest text-white font-medium font-sans text-sm"
+                      className="flex items-center justify-center rounded-xl bg-gold px-3 py-2.5 font-sans text-sm font-semibold text-forest"
                     >
                       Join Free
                     </Link>
@@ -244,3 +294,5 @@ const Navbar = () => {
 }
 
 export default Navbar
+
+

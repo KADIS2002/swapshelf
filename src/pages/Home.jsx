@@ -1,205 +1,115 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, BookOpen, Search } from 'lucide-react'
+import { ArrowRight, Atom, BookOpen, ChevronLeft, ChevronRight, Heart, HeartHandshake, Leaf, LibraryBig, Search, Sparkles, Tags, UserRound, UsersRound } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
-import { useAuth } from '../contexts/AuthContext'
 import { getBooks } from '../api/endpoints'
+import { useAuth } from '../contexts/AuthContext'
+import { toList } from '../utils/normalize'
 import BookCard from '../components/common/BookCard'
-import Skeleton from '../components/common/Skeleton'
-import EmptyState from '../components/common/EmptyState'
-import Button from '../components/common/Button'
-import { toList, sameCategory } from '../utils/normalize'
 
-const CATEGORIES = [
-  'Self-help',
-  'Fiction',
-  'Non-fiction',
-  'Business',
-  'Science',
-  'History',
-  'Biography',
-  'Fantasy',
+const categories = [
+  ['Fiction', BookOpen], ['Non-Fiction', LibraryBig], ['Self-help', Sparkles], ['Mystery & Thriller', Search],
+  ['Romance', Heart], ['Science', Atom], ['Biography', UserRound], ['Fantasy', Sparkles],
+]
+const benefits = [
+  [Tags, 'Affordable reads', 'Find your next favourite at a friendlier price.'],
+  [HeartHandshake, 'Book exchanges', 'Trade stories with readers in your community.'],
+  [Leaf, 'Sustainable reading', 'Give pre-loved books another life.'],
+  [UsersRound, 'Reader community', 'Connect directly with fellow book lovers.'],
+]
+const promos = [
+  ['Give books a new home', 'Have books sitting on your shelf? Let someone else enjoy them.', 'List your books', '/add-book', 'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=1000&q=85'],
+  ['Discover your next read', 'Explore affordable second-hand books from fellow readers.', 'Browse books', '/books', 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1000&q=85'],
+  ['Exchange stories', 'One book you have could be the next book someone loves.', 'Explore exchanges', '/books?type=Exchange', 'https://images.unsplash.com/photo-1524995997946-a1c2e315a42f?auto=format&fit=crop&w=1000&q=85'],
 ]
 
-const Home = () => {
-  const { userToken } = useAuth()
-  const navigate = useNavigate()
+function BookShelf({ title, subtitle, books }) {
+  const trackRef = useRef(null)
+  if (!books.length) return null
+
+  const scroll = (direction) => {
+    const track = trackRef.current
+    if (track) track.scrollBy({ left: direction * Math.max(260, track.clientWidth * 0.8), behavior: 'smooth' })
+  }
+
+  return <section className="mb-14 last:mb-0">
+    <div className="mb-5 flex items-end justify-between gap-3 sm:mb-6">
+      <div><h2 className="font-serif text-2xl font-medium tracking-tight text-forest sm:text-3xl">{title}</h2><p className="mt-1 text-sm text-ink-muted">{subtitle}</p></div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Link to="/books" className="mr-1 hidden items-center gap-1 text-sm font-semibold text-forest transition hover:text-primary sm:inline-flex">View all <ArrowRight size={15}/></Link>
+        <button type="button" onClick={() => scroll(-1)} aria-label={`Scroll ${title} left`} className="hidden h-9 w-9 items-center justify-center rounded-full border border-forest/15 bg-white text-forest transition hover:border-forest hover:bg-forest hover:text-white sm:flex"><ChevronLeft size={18}/></button>
+        <button type="button" onClick={() => scroll(1)} aria-label={`Scroll ${title} right`} className="flex h-9 w-9 items-center justify-center rounded-full border border-forest/15 bg-white text-forest transition hover:border-forest hover:bg-forest hover:text-white"><ChevronRight size={18}/></button>
+      </div>
+    </div>
+    <div ref={trackRef} className="shelf-track flex gap-3 overflow-x-auto pb-4 sm:gap-4">
+      {books.map((book) => <div key={book.BookID} className="shelf-item w-[43vw] min-w-[146px] max-w-[220px] shrink-0 md:w-[28vw] lg:w-[22vw] 2xl:w-[18%]"><BookCard book={book}/></div>)}
+    </div>
+  </section>
+}
+
+function Home() {
+  const { userToken, user } = useAuth()
   const [books, setBooks] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [selectedCategory, setSelectedCategory] = useState('All')
-  const [query, setQuery] = useState('')
 
   useEffect(() => {
     let active = true
-
-    const load = async () => {
-      setLoading(true)
-      try {
-        const res = await getBooks({ limit: 100, sortBy: 'newest', ...(userToken ? { token: userToken } : {}) })
-        if (active) setBooks(toList(res, ['books']))
-      } catch (err) {
-        if (active) {
-          setBooks([])
-          toast.error(err.message || 'Failed to load books')
-        }
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-
-    load()
-    return () => {
-      active = false
-    }
+    getBooks({ ...(userToken ? { token: userToken } : {}), limit: 100, sortBy: 'newest' })
+      .then((result) => { if (active) setBooks(toList(result, ['books'])) })
+      .catch((error) => { if (active) toast.error(error.message || 'Could not load book shelves') })
+    return () => { active = false }
   }, [userToken])
 
-  const visibleBooks = useMemo(() => {
-    const list =
-      selectedCategory === 'All'
-        ? books
-        : books.filter((book) => sameCategory(book.Category, selectedCategory))
-    return list.slice(0, 8)
-  }, [books, selectedCategory])
+  const publicBooks = useMemo(() => books.filter((book) => {
+    if (book.Status !== 'Available') return false
+    if (user?.UserID && String(book.SellerID || book.OwnerID) === String(user.UserID)) return false
+    return true
+  }), [books, user?.UserID])
+  const recentlyAdded = publicBooks.slice(0, 12)
+  const affordable = publicBooks.filter((book) => String(book.ListingType || '').toLowerCase().includes('sell')).sort((a, b) => Number(a.Price || 0) - Number(b.Price || 0)).slice(0, 12)
+  const exchangeBooks = publicBooks.filter((book) => String(book.ListingType || '').toLowerCase().includes('exchange')).slice(0, 12)
 
-  const handleSearch = (event) => {
-    event.preventDefault()
-    const term = query.trim()
-    navigate(term ? `/books?q=${encodeURIComponent(term)}` : '/books')
-  }
-
-  return (
-    <div className="container-page py-8">
-      <section className="mb-14">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-center"
-        >
-          <h1 className="font-serif font-bold text-5xl md:text-7xl text-charcoal mb-6 text-balance leading-tight">
-            Give Books a <span className="text-forest">Second Chapter.</span>
-          </h1>
-          <p className="text-charcoal/60 text-lg font-sans max-w-2xl mx-auto mb-8">
-            Buy, sell, and exchange second-hand books. Your book, someone's next
-            favourite.
-          </p>
-
-          <form
-            onSubmit={handleSearch}
-            className="max-w-xl mx-auto mb-6 flex items-center gap-2 bg-white rounded-2xl p-2 shadow-soft border border-charcoal/5"
-          >
-            <Search className="w-5 h-5 text-charcoal/40 ml-2 shrink-0" />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search by title, author, or category..."
-              className="flex-1 min-w-0 bg-transparent px-1 py-2 text-base text-charcoal placeholder:text-charcoal/40 focus:outline-none"
-              aria-label="Search books"
-            />
-            <Button type="submit" variant="primary" size="sm">
-              Search
-            </Button>
-          </form>
-
-          <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <Link
-              to="/books"
-              className="bg-forest text-white px-8 py-4 rounded-2xl font-medium text-lg hover:bg-forest/90 transition-colors flex items-center justify-center gap-2"
-            >
-              Browse Books <ArrowRight className="w-5 h-5" />
-            </Link>
-            <Link
-              to="/register"
-              className="bg-white text-charcoal border border-charcoal/20 px-8 py-4 rounded-2xl font-medium text-lg hover:bg-charcoal/5 transition-colors"
-            >
-              Join Free
-            </Link>
+  return <main className="pb-16">
+    <section className="relative isolate min-h-[590px] overflow-hidden bg-forest text-cream md:min-h-[660px]">
+      <div className="hero-library absolute inset-0 -z-10" />
+      <div className="container-page flex min-h-[590px] items-center py-20 md:min-h-[660px]">
+        <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .7 }} className="max-w-2xl">
+          <p className="mb-5 text-xs font-semibold tracking-[.25em] text-gold">WELCOME TO SWAPSHELF</p>
+          <h1 className="font-serif text-5xl leading-[1.05] tracking-tight text-white sm:text-6xl md:text-7xl">Every Book Deserves <span className="text-gold">Another Chapter.</span></h1>
+          <p className="mt-6 max-w-xl text-base leading-7 text-white/75 md:text-lg">Discover pre-loved books, exchange stories, and give your books a new home. Your next favourite read might already be waiting.</p>
+          <div className="mt-9 flex flex-col gap-3 sm:flex-row">
+            <Link to="/books" className="btn-gold inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-6 font-semibold">Explore Books <ArrowRight size={17}/></Link>
+            <Link to="/add-book" className="btn-light-outline inline-flex min-h-12 items-center justify-center rounded-xl px-6 font-semibold">Share Your Books</Link>
           </div>
+          <div className="mt-12 flex items-center gap-3 text-sm text-white/60"><BookOpen size={17} className="text-gold"/> A community for stories worth sharing</div>
         </motion.div>
-      </section>
+      </div>
+    </section>
 
-      <section className="mb-12">
-        <div className="flex flex-wrap justify-center gap-2 mb-8">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setSelectedCategory('All')}
-            className={
-              selectedCategory === 'All'
-                ? 'bg-forest text-white border-forest'
-                : ''
-            }
-          >
-            All Categories
-          </Button>
-          {CATEGORIES.map((cat) => (
-            <Button
-              key={cat}
-              variant="outline"
-              size="sm"
-              onClick={() => setSelectedCategory(cat)}
-              className={
-                selectedCategory === cat
-                  ? 'bg-forest text-white border-forest'
-                  : ''
-              }
-            >
-              {cat}
-            </Button>
-          ))}
-        </div>
+    <section className="border-b border-forest/10 bg-white">
+      <div className="container-page grid gap-7 py-9 sm:grid-cols-2 lg:grid-cols-4">
+        {benefits.map(([Icon, title, text]) => <div key={title} className="flex gap-4"><Icon className="mt-1 h-5 w-5 shrink-0 text-forest" strokeWidth={1.6}/><div><h2 className="font-serif text-lg text-charcoal">{title}</h2><p className="mt-1 text-sm leading-5 text-charcoal/60">{text}</p></div></div>)}
+      </div>
+    </section>
 
-        <div className="flex items-center justify-between gap-4 mb-6">
-          <h2 className="font-serif font-semibold text-2xl text-charcoal flex items-center gap-2">
-            <BookOpen className="w-6 h-6 text-forest" />
-            {selectedCategory === 'All'
-              ? 'Featured Books'
-              : `${selectedCategory} Books`}
-          </h2>
-          <Link
-            to={
-              selectedCategory === 'All'
-                ? '/books'
-                : `/books?category=${encodeURIComponent(selectedCategory)}`
-            }
-            className="text-sm font-medium text-forest hover:underline shrink-0"
-          >
-            View all
-          </Link>
-        </div>
+    <section className="container-page py-14 sm:py-16">
+      <BookShelf title="Recently Added" subtitle="Fresh finds from readers in the community." books={recentlyAdded}/>
+      <BookShelf title="Affordable Reads" subtitle="Good stories at friendly prices." books={affordable}/>
+      <BookShelf title="Available for Exchange" subtitle="Offer one of your own books and discover something new." books={exchangeBooks}/>
+    </section>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-          {loading ? (
-            Array.from({ length: 8 }).map((_, i) => (
-              <Skeleton key={i} className="w-full h-[400px]" />
-            ))
-          ) : visibleBooks.length === 0 ? (
-            <div className="col-span-full">
-              <EmptyState
-                type="books"
-                title={
-                  selectedCategory === 'All'
-                    ? 'No books listed yet'
-                    : `No ${selectedCategory} books yet`
-                }
-                message="Check back soon, or browse every listing."
-                action={() => {
-                  setSelectedCategory('All')
-                  navigate('/books')
-                }}
-                actionLabel="Browse all books"
-              />
-            </div>
-          ) : (
-            visibleBooks.map((book) => (
-              <BookCard key={book.BookID} book={book} />
-            ))
-          )}
-        </div>
-      </section>
-    </div>
-  )
+    <section className="container-page pb-16 md:pb-20">
+      <div className="mb-8 flex items-end justify-between gap-4"><div><p className="eyebrow">FIND YOUR NEXT READ</p><h2 className="page-title mt-2">Popular Categories</h2></div><Link to="/books" className="hidden items-center gap-1 text-sm font-semibold text-forest hover:text-gold sm:flex">Browse all <ArrowRight size={16}/></Link></div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:gap-4">
+        {categories.map(([name, Icon], i) => <Link key={name} to={`/books?category=${encodeURIComponent(name)}`} className="group rounded-2xl border border-forest/10 bg-white p-4 transition duration-300 hover:-translate-y-1 hover:border-gold/60 hover:shadow-card sm:p-6"><div className="mb-7 flex h-10 w-10 items-center justify-center rounded-xl bg-sage/60 text-forest transition group-hover:bg-forest group-hover:text-white"><Icon size={19} strokeWidth={1.6}/></div><p className="font-serif text-lg text-charcoal">{name}</p><span className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-forest/65 group-hover:text-forest">Explore <ArrowRight size={13}/></span></Link>)}
+      </div>
+    </section>
+
+    <section className="container-page grid gap-4 md:grid-cols-3">
+      {promos.map(([title, text, cta, href, image], i) => <article key={title} className="group relative isolate flex min-h-[310px] items-end overflow-hidden rounded-3xl bg-forest p-6 text-white shadow-soft md:min-h-[370px] md:p-8"><img src={image} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover transition duration-700 group-hover:scale-105"/><div className="absolute inset-0 -z-10 bg-gradient-to-t from-forest/95 via-forest/55 to-forest/10"/><div><p className="mb-3 text-xs font-semibold uppercase tracking-[.2em] text-gold">{['Pass it on', 'Find a story', 'Read together'][i]}</p><h2 className="font-serif text-3xl leading-tight">{title}</h2><p className="mt-3 max-w-sm text-sm leading-6 text-white/75">{text}</p><Link to={href} className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-gold transition group-hover:gap-3">{cta}<ArrowRight size={16}/></Link></div></article>)}
+    </section>
+  </main>
 }
 
 export default Home
+

@@ -1687,7 +1687,7 @@ function adminCancelExchange(p) {
  */
 function isDashboardNotification_(notification) {
   var reminderType = String(notification.ReminderType || '');
-  if (reminderType === 'WHATSAPP_FOLLOWUP' || reminderType === 'BOOK_APPROVAL' || reminderType === 'BOOK_REJECTION') return true;
+  if (reminderType === 'WHATSAPP_FOLLOWUP' || reminderType === 'WHATSAPP_EXCHANGE_OFFER' || reminderType === 'BOOK_APPROVAL' || reminderType === 'BOOK_REJECTION') return true;
   var title = String(notification.Title || '');
   return title === 'Book deal follow-up' || title === 'Your book has been approved!' || title === 'Your book was not approved';
 }

@@ -136,7 +136,7 @@ const Profile = () => {
     <div className="container-page py-8">
       <nav className="mb-8 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
-          <h2 className="font-serif font-bold text-2xl text-charcoal">
+          <h2 className="font-serif font-medium tracking-tight text-forest text-3xl">
             My Profile
           </h2>
           <p className="text-charcoal/50 text-sm">Manage your account details</p>
@@ -270,3 +270,4 @@ const Profile = () => {
 }
 
 export default Profile
+

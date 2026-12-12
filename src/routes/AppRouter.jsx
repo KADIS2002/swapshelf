@@ -16,6 +16,7 @@ import Login from '../pages/Login'
 import Register from '../pages/Register'
 import Books from '../pages/Books'
 import BookDetail from '../pages/BookDetail'
+import ExchangeOffer from '../pages/ExchangeOffer'
 import AddBook from '../pages/AddBook'
 import EditBook from '../pages/EditBook'
 import Profile from '../pages/Profile'
@@ -23,12 +24,12 @@ import MyBooks from '../pages/MyBooks'
 import Connections from '../pages/Connections'
 import Notifications from '../pages/Notifications'
 import Report from '../pages/Report'
+import Wishlist from '../pages/Wishlist'
 import AdminLogin from '../pages/admin/Login'
 import AdminDashboard from '../pages/admin/Dashboard'
 import AdminUsers from '../pages/admin/Users'
 import AdminBooks from '../pages/admin/Books'
 import AdminReports from '../pages/admin/Reports'
-import AdminTransactions from '../pages/admin/Transactions'
 import AdminConnections from '../pages/admin/Connections'
 
 // Layouts
@@ -68,6 +69,8 @@ const AppRouter = () => {
           <Route path="register" element={<Register />} />
           <Route path="books" element={<Books />} />
           <Route path="books/:id" element={<BookDetail />} />
+          <Route path="wishlist" element={<ProtectedRoute role="user"><Wishlist /></ProtectedRoute>} />
+          <Route path="exchange-offer/:id" element={<ProtectedRoute role="user"><ExchangeOffer /></ProtectedRoute>} />
         </Route>
 
         {/* User-protected routes */}
@@ -90,7 +93,6 @@ const AppRouter = () => {
             <Route path="books" element={<AdminBooks />} />
             <Route path="reports" element={<AdminReports />} />
             <Route path="connections" element={<AdminConnections />} />
-            <Route path="transactions" element={<AdminTransactions />} />
           </Route>
         </Route>
 

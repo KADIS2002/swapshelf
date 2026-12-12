@@ -73,7 +73,6 @@ const statCards = [
 
 const quickActions = [
   { label: 'Review WhatsApp Connections', to: '/admin/connections' },
-  { label: 'Manage Transactions & Listings', to: '/admin/transactions' },
   { label: 'Approve Pending Books', to: '/admin/books' },
   { label: 'Review Reports', to: '/admin/reports' },
   { label: 'View All Users', to: '/admin/users' },

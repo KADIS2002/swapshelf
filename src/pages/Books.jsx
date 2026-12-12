@@ -16,7 +16,9 @@ const PAGE_SIZE = 12
 const CATEGORIES = [
   'Self-help',
   'Fiction',
-  'Non-fiction',
+  'Non-Fiction',
+  'Mystery & Thriller',
+  'Romance',
   'Business',
   'Science',
   'History',
@@ -26,7 +28,11 @@ const CATEGORIES = [
 ]
 
 const CONDITIONS = ['New', 'Like New', 'Good', 'Fair', 'Poor']
-const LISTING_TYPES = ['Sell', 'Exchange', 'Sell & Exchange']
+const LISTING_TYPES = [
+  { value: 'Sell', label: 'BUY' },
+  { value: 'Exchange', label: 'EXCHANGE' },
+  { value: 'Sell & Exchange', label: 'BUY & EXCHANGE' },
+]
 const SORTS = [
   { value: 'newest', label: 'Newest first' },
   { value: 'priceLow', label: 'Price: low to high' },
@@ -181,11 +187,11 @@ const Books = () => {
   )
 
   return (
-    <div className="container-page py-8">
+    <div className="container-page py-10 md:py-14">
       <div className="flex flex-col gap-6 mb-8">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div>
-            <h1 className="font-serif font-bold text-3xl text-charcoal">
+            <h1 className="page-title">
               Browse Books
             </h1>
             <p className="text-charcoal/60 text-sm">
@@ -292,8 +298,8 @@ const Books = () => {
                 >
                   <option value="">Sale or exchange</option>
                   {LISTING_TYPES.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
+                    <option key={option.value} value={option.value}>
+                      {option.label}
                     </option>
                   ))}
                 </select>
@@ -375,9 +381,9 @@ const Books = () => {
       )}
 
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {Array.from({ length: 9 }).map((_, index) => (
-            <Skeleton key={index} className="w-full h-[420px]" />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 min-[1280px]:grid-cols-5">
+          {Array.from({ length: 10 }).map((_, index) => (
+            <Skeleton key={index} className="aspect-[3/4] w-full rounded-[18px]" />
           ))}
         </div>
       ) : error ? (
@@ -401,7 +407,7 @@ const Books = () => {
           actionLabel="Clear filters"
         />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 min-[1280px]:grid-cols-5">
           {visibleBooks.map((book) => (
             <BookCard key={book.BookID} book={book} />
           ))}

@@ -92,9 +92,9 @@ function whatsAppTime_(value) {
 }
 
 function whatsAppMessage_(bookTitle, connectionType) {
-  var purpose = String(connectionType || '').toUpperCase() === 'EXCHANGE' ? 'Exchange' : 'Purchase';
   var title = String(bookTitle || '').replace(/[\r\n]+/g, ' ').trim();
-  return "Hello! I found your book '" + title + "' on SwapShelf. I am interested in this book for " + purpose + '. Can we discuss further?';
+  if (String(connectionType || '').toUpperCase() === 'PURCHASE') return "Hello! I found your book '" + title + "' on SwapShelf. I am interested in buying it. Is it still available?";
+  return "Hello! I found your book '" + title + "' on SwapShelf. I am interested in exchanging for it. Is it still available?";
 }
 
 function buildWhatsAppUrl_(number, bookTitle, connectionType) {
@@ -102,7 +102,8 @@ function buildWhatsAppUrl_(number, bookTitle, connectionType) {
 }
 
 function whatsAppTypeLabel_(connectionType) {
-  return String(connectionType || '') === WHATSAPP_CONNECTION.EXCHANGE ? 'Exchange' : 'Purchase';
+  if (String(connectionType || '') === 'WHATSAPP_EXCHANGE_OFFER') return 'EXCHANGE';
+  return String(connectionType || '') === WHATSAPP_CONNECTION.EXCHANGE ? 'EXCHANGE' : 'BUY';
 }
 
 function whatsAppConnectionView_(connection, books, users) {
@@ -112,6 +113,9 @@ function whatsAppConnectionView_(connection, books, users) {
   var owner = users[String(connection.OwnerID || connection.DealOwnerID || '')];
   var interested = users[String(connection.InterestedUserID || connection.RequesterID || '')];
   var status = String(connection.Status || connection.DealStatus || '');
+  var offeredIds = [];
+  try { offeredIds = JSON.parse(connection.OfferedBookIDs || '[]'); } catch (e) { offeredIds = []; }
+  if (!offeredIds.length && connection.OfferedBookID) offeredIds = [String(connection.OfferedBookID)];
   return {
     ConnectionID: connection.ConnectionID,
     BookID: bookId,
@@ -129,7 +133,10 @@ function whatsAppConnectionView_(connection, books, users) {
     CreatedAt: connection.CreatedAt || '',
     UpdatedAt: connection.UpdatedAt || '',
     CompletedAt: connection.DealCompletedAt || '',
-    Outcome: connection.DealOutcome || ''
+    Outcome: connection.DealOutcome || '',
+    OfferedBooks: offeredIds.map(function (id) { var offered = books[String(id)]; return offered ? { BookID: id, Title: offered.Title, Author: offered.Author, Condition: offered.Condition, ListingType: offered.ListingType, ImageURL: offered.ImageURL, Status: offered.Status } : { BookID: id, Title: '(deleted book)' }; }),
+    SelectedOfferedBookID: connection.SelectedOfferedBookID || '',
+    SelectedOfferedBook: connection.SelectedOfferedBookID && books[String(connection.SelectedOfferedBookID)] ? { BookID: connection.SelectedOfferedBookID, Title: books[String(connection.SelectedOfferedBookID)].Title, Author: books[String(connection.SelectedOfferedBookID)].Author, Condition: books[String(connection.SelectedOfferedBookID)].Condition, ImageURL: books[String(connection.SelectedOfferedBookID)].ImageURL } : null
   };
 }
 
@@ -265,6 +272,111 @@ function recordWhatsAppConnection(p) {
   };
 }
 
+// Multi-book exchange offers share the WhatsApp CONNECTIONS history. The
+// OfferedBookIDs JSON cell keeps the offer atomic without multiplying rows.
+function submitWhatsAppExchangeOffer(p) {
+  var user = validateUser(p);
+  assertNoIdentityOverride_(p, user);
+  ensureWhatsAppSchema_();
+  var wanted = getBookOrFail_(str_(p.bookId, 'Book ID', { required: true, max: 40 }));
+  if (String(wanted.SellerID) === String(user.UserID)) fail_('You cannot offer an exchange on your own book.', 400);
+  if (String(wanted.Status || '').trim().toLowerCase() !== 'available' || wanted.ReservedExchangeID) fail_('The requested book is not available right now.', 409);
+  if (!isExchangeable_(wanted.ListingType)) fail_('This book is not listed for exchange.', 400);
+  var ids = p.offeredBookIds;
+  if (typeof ids === 'string') { try { ids = JSON.parse(ids); } catch (e) { ids = []; } }
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > 3) fail_('Select between 1 and 3 books to offer.', 400);
+  ids = ids.map(function (id) { return str_(id, 'Offered book ID', { required: true, max: 40 }); });
+  if (ids.some(function (id, i) { return ids.indexOf(id) !== i; })) fail_('An offered book can only be selected once.', 400);
+  var books = getSheetData(SHEET.BOOKS);
+  var offered = ids.map(function (id) {
+    var b = books.filter(function (candidate) { return String(candidate.BookID) === id; })[0];
+    if (!b || String(b.SellerID) !== String(user.UserID)) fail_('Every offered book must belong to you.', 403);
+    if (String(b.BookID) === String(wanted.BookID)) fail_('You cannot offer the requested book.', 400);
+    if (String(b.Status || '').trim().toLowerCase() !== 'available' || b.ReservedExchangeID) fail_('An offered book is no longer available.', 409);
+    if (!isExchangeable_(b.ListingType)) fail_('Every offered book must be listed for exchange.', 400);
+    return b;
+  });
+  var owner = getSheetData(SHEET.USERS).filter(function (u) { return String(u.UserID) === String(wanted.SellerID); })[0];
+  if (!owner) fail_('This listing has no owner on record.', 409);
+  var ownerWhatsAppNumber = normalizeWhatsAppNumber_(owner.Phone);
+  if (!ownerWhatsAppNumber) fail_('The requested book owner has not registered a valid WhatsApp number.', 409);
+  var existing = getSheetData(SHEET.CONNECTIONS).filter(function (c) {
+    return c.ConnectionType === 'WHATSAPP_EXCHANGE_OFFER' && String(c.RequesterID) === String(user.UserID) && String(c.BookID) === String(wanted.BookID) && c.Status === 'CONTACTED';
+  })[0];
+  if (existing) fail_('You already have a pending exchange offer for this book.', 409);
+  var now = nowStamp_(), id = generateID('CN');
+  var connection = {
+    ConnectionID: id, RequesterID: user.UserID, OwnerID: owner.UserID,
+    InterestedUserID: user.UserID, DealOwnerID: owner.UserID,
+    BookID: wanted.BookID, DealBookID: wanted.BookID, BookTitle: wanted.Title,
+    OfferedBookID: ids[0], OfferedBookIDs: JSON.stringify(ids), SelectedOfferedBookID: '',
+    ConnectionType: 'WHATSAPP_EXCHANGE_OFFER',
+    InitialMessage: user.Name + ' offered ' + offered.map(function (b) { return b.Title; }).join(', ') + ' for ' + wanted.Title,
+    Status: 'CONTACTED', DealStatus: 'CONTACTED', DealFollowUpStatus: 'PENDING',
+    CreatedAt: now, UpdatedAt: now, AcceptedAt: now, DealInitiatedAt: now
+  };
+  appendRecord_(SHEET.CONNECTIONS, connection);
+  auditConnection_(connection, user.UserID, 'WHATSAPP_EXCHANGE_OFFERED', '', 'CONTACTED', JSON.stringify(ids));
+  appendRecord_(SHEET.NOTIFICATIONS, {
+    NotificationID: generateID('N'), UserID: owner.UserID, ConnectionID: id,
+    Title: 'New exchange offer', Message: user.Name + ' offered books in exchange for "' + wanted.Title + '". Review and select one in Connections.',
+    Type: 'ACTION', IsRead: 'No', CreatedAt: now, ReminderDealID: id,
+    ReminderType: 'WHATSAPP_EXCHANGE_OFFER', DeliveryStatus: 'DELIVERED',
+    BookID: wanted.BookID, BookTitle: wanted.Title
+  });
+  notifyActiveAdmins_(id, 'New WhatsApp exchange offer', user.Name + ' offered books for "' + wanted.Title + '".');
+  var message = "Hello! I found your book '" + String(wanted.Title).replace(/[\r\n]+/g, ' ') + "' on SwapShelf. I would like to exchange it with one of the following books:\n\n" +
+    offered.map(function (book, index) { return (index + 1) + '. ' + String(book.Title).replace(/[\r\n]+/g, ' '); }).join('\n') +
+    "\n\nPlease let me know which book you are interested in. Looking forward to discussing the exchange!";
+  return {
+    message: 'Exchange offer sent to the owner',
+    data: {
+      ConnectionID: id,
+      Status: 'CONTACTED',
+      CreatedAt: now,
+      WhatsAppURL: 'https://wa.me/' + ownerWhatsAppNumber + '?text=' + encodeURIComponent(message)
+    }
+  };
+}
+
+// Owner choice is validated against the saved offer and current book state.
+function selectWhatsAppExchangeBook(p) {
+  var owner = validateUser(p);
+  assertNoIdentityOverride_(p, owner);
+  var connection = connectionById_(str_(p.connectionId, 'Connection ID', { required: true, max: 40 }));
+  if (!connection || connection.ConnectionType !== 'WHATSAPP_EXCHANGE_OFFER') fail_('Exchange offer not found.', 404);
+  if (String(connection.OwnerID) !== String(owner.UserID)) fail_('Only the requested book owner can select an offered book.', 403);
+  if (connection.Status !== 'CONTACTED') fail_('This offer is no longer active.', 409);
+  if (connection.SelectedOfferedBookID && String(connection.SelectedOfferedBookID) !== String(p.offeredBookId)) fail_('You have already selected your preferred offered book.', 409);
+  var wanted = getBookOrFail_(connection.BookID);
+  if (String(wanted.Status || '').trim().toLowerCase() !== 'available' || wanted.ReservedExchangeID) fail_('The requested book is no longer available.', 409);
+  var id = str_(p.offeredBookId, 'Offered book ID', { required: true, max: 40 });
+  var allowed;
+  try { allowed = JSON.parse(connection.OfferedBookIDs || '[]'); } catch (e) { allowed = []; }
+  if (allowed.indexOf(id) < 0) fail_('That book was not included in the original offer.', 403);
+  var offered = getBookOrFail_(id);
+  if (String(offered.SellerID) !== String(connection.RequesterID)) fail_('The offered book owner no longer matches this offer.', 409);
+  if (String(offered.Status || '').trim().toLowerCase() !== 'available' || offered.ReservedExchangeID) fail_('The selected offered book is no longer available.', 409);
+  if (!isExchangeable_(offered.ListingType)) fail_('The selected offered book is no longer listed for exchange.', 409);
+  var requester = getSheetData(SHEET.USERS).filter(function (u) { return String(u.UserID) === String(connection.RequesterID); })[0];
+  var number = requester && normalizeWhatsAppNumber_(requester.Phone);
+  if (!number) fail_('The interested user has not registered a valid WhatsApp number.', 409);
+  var message = "Hello! I received your exchange offer for '" + String(wanted.Title).replace(/[\r\n]+/g, ' ') + "' on SwapShelf. I am interested in your book '" + String(offered.Title).replace(/[\r\n]+/g, ' ') + "'. Let's discuss the exchange.";
+  var now = nowStamp_();
+  updateRecord_(SHEET.CONNECTIONS, connection._row, { SelectedOfferedBookID: id, OfferedBookID: id, OwnerResponse: 'SELECTED', OwnerResponseAt: now, UpdatedAt: now });
+  getSheetData(SHEET.NOTIFICATIONS).forEach(function (notification) {
+    if (String(notification.ConnectionID) === String(connection.ConnectionID) && notification.ReminderType === 'WHATSAPP_EXCHANGE_OFFER') {
+      updateRecord_(SHEET.NOTIFICATIONS, notification._row, {
+        ReminderType: WHATSAPP_FOLLOWUP_REMINDER,
+        Title: 'Book deal follow-up',
+        Message: "You selected '" + offered.Title + "' for the exchange of '" + wanted.Title + "'. Was the exchange completed?"
+      });
+    }
+  });
+  auditConnection_(connection, owner.UserID, 'WHATSAPP_EXCHANGE_BOOK_SELECTED', '', id, id);
+  return { message: 'Offered book selected', data: { ConnectionID: connection.ConnectionID, SelectedOfferedBookID: id, WhatsAppURL: 'https://wa.me/' + number + '?text=' + encodeURIComponent(message) } };
+}
+
 /** Read-only WhatsApp contact history for the logged-in user (buyer or owner). */
 function getMyConnectionHistory(p) {
   var user = validateUser(p);
@@ -324,15 +436,25 @@ function confirmWhatsAppDeal(p) {
 
   var book = getBookOrFail_(connection.BookID);
   if (String(book.SellerID) !== String(connection.OwnerID)) fail_('The book owner no longer matches this connection', 409);
-  if (book.Status !== BOOK_STATUS.AVAILABLE) fail_('This book is no longer available to update', 409);
+  if (String(book.Status || '').trim().toLowerCase() !== 'available') fail_('This book is no longer available to update', 409);
 
   var nextBookStatus = book.Status;
+  var offeredBook = null;
+  var isMultiBookOffer = connection.ConnectionType === 'WHATSAPP_EXCHANGE_OFFER';
   if (decision === 'SOLD') {
+    if (isMultiBookOffer) fail_('An exchange offer cannot be marked Sold.', 400);
     if (!isSellable_(book.ListingType)) fail_('This listing is not available for sale', 409);
     nextBookStatus = BOOK_STATUS.SOLD;
   } else if (decision === 'EXCHANGED') {
     if (!isExchangeable_(book.ListingType)) fail_('This listing is not available for exchange', 409);
     nextBookStatus = BOOK_STATUS.EXCHANGED;
+    if (isMultiBookOffer) {
+      if (!connection.SelectedOfferedBookID) fail_('Select an offered book before confirming the exchange.', 409);
+      offeredBook = getBookOrFail_(connection.SelectedOfferedBookID);
+      if (String(offeredBook.SellerID) !== String(connection.RequesterID)) fail_('Selected book owner no longer matches the requester.', 409);
+      if (String(offeredBook.Status || '').trim().toLowerCase() !== 'available' || offeredBook.ReservedExchangeID) fail_('The selected offered book is no longer available.', 409);
+      if (!isExchangeable_(offeredBook.ListingType)) fail_('The selected offered book is no longer listed for exchange.', 409);
+    }
   }
 
   var now = nowStamp_();
@@ -341,6 +463,7 @@ function confirmWhatsAppDeal(p) {
   try {
     if (completed) {
       updateRecord_(SHEET.BOOKS, book._row, { Status: nextBookStatus, CompletedDate: now, FollowUpDate: '' });
+      if (offeredBook) updateRecord_(SHEET.BOOKS, offeredBook._row, { Status: BOOK_STATUS.EXCHANGED, CompletedDate: now, FollowUpDate: '' });
     }
     updateRecord_(SHEET.CONNECTIONS, connection._row, {
       Status: decision,
@@ -354,6 +477,7 @@ function confirmWhatsAppDeal(p) {
   } catch (err) {
     if (completed) {
       try { updateRecord_(SHEET.BOOKS, book._row, { Status: previousBookStatus, CompletedDate: book.CompletedDate || '', FollowUpDate: book.FollowUpDate || '' }); } catch (rollbackError) { console.error('Could not roll back book status: ' + rollbackError); }
+      if (offeredBook) { try { updateRecord_(SHEET.BOOKS, offeredBook._row, { Status: BOOK_STATUS.AVAILABLE, CompletedDate: offeredBook.CompletedDate || '', FollowUpDate: offeredBook.FollowUpDate || '' }); } catch (rollbackOfferedError) { console.error('Could not roll back offered book status: ' + rollbackOfferedError); } }
     }
     throw err;
   }
@@ -365,8 +489,11 @@ function confirmWhatsAppDeal(p) {
   var interestedId = connection.InterestedUserID || connection.RequesterID;
   var outcomeText = decision === 'SOLD' ? 'sold' : decision === 'EXCHANGED' ? 'exchanged' : 'not completed';
 
+  var outcomeMessage = isMultiBookOffer && decision === 'EXCHANGED'
+    ? "The exchange of '" + book.Title + "' for '" + offeredBook.Title + "' was marked completed by the owner."
+    : 'The owner updated the deal for "' + book.Title + '": ' + outcomeText + '.';
   notifyConnection_(interestedId, connectionId, 'Book deal update',
-    'The owner updated the deal for "' + book.Title + '": ' + outcomeText + '.', completed ? 'SUCCESS' : 'INFO');
+    outcomeMessage, completed ? 'SUCCESS' : 'INFO');
 
   if (isAdmin && !isOwner) {
     notifyConnection_(ownerId, connectionId, 'Book deal update',
@@ -378,7 +505,15 @@ function confirmWhatsAppDeal(p) {
     getSheetData(SHEET.CONNECTIONS).forEach(function (other) {
       if (String(other.ConnectionID) === connectionId) return;
       if (!isWhatsAppConnection_(other)) return;
-      if (String(other.BookID) !== String(book.BookID)) return;
+      var conflictsWithCompletedBook = String(other.BookID) === String(book.BookID) ||
+        (offeredBook && String(other.BookID) === String(offeredBook.BookID));
+      if (!conflictsWithCompletedBook && offeredBook && other.ConnectionType === 'WHATSAPP_EXCHANGE_OFFER') {
+        try {
+          var theirOffers = JSON.parse(other.OfferedBookIDs || '[]');
+          conflictsWithCompletedBook = theirOffers.indexOf(String(offeredBook.BookID)) >= 0 || theirOffers.indexOf(String(book.BookID)) >= 0;
+        } catch (e) { }
+      }
+      if (!conflictsWithCompletedBook) return;
       if (String(other.Status) !== WHATSAPP_CONNECTION.CONTACTED) return;
       try {
         updateRecord_(SHEET.CONNECTIONS, other._row, {
@@ -403,6 +538,8 @@ function confirmWhatsAppDeal(p) {
       Status: decision,
       BookID: book.BookID,
       BookStatus: nextBookStatus,
+      OfferedBookID: offeredBook ? offeredBook.BookID : '',
+      OfferedBookStatus: offeredBook ? BOOK_STATUS.EXCHANGED : '',
       Outcome: completed ? decision : '',
       CompletedAt: completed ? now : ''
     }
