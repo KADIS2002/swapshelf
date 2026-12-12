@@ -110,16 +110,7 @@ const Navbar = () => {
               </AnimatePresence>
             </div>}
 
-            {adminToken && (
-              <Link
-                to="/admin/dashboard"
-                className="text-charcoal/60 hover:text-forest transition-colors font-sans text-sm"
-              >
-                Admin
-              </Link>
-            )}
-
-            {adminToken && !userToken ? (
+            {userToken ? null : adminToken ? (
               <button
                 onClick={handleLogout}
                 className="text-white/75 transition-colors hover:text-gold"
