@@ -337,7 +337,7 @@ test('health check reports the new backend version', () => {
   const response = context.doGet({ parameter: {} })
   const body = JSON.parse(response.getContent())
   assertEqual(body.data.version, context.CONFIG.VERSION, 'health version')
-  assertEqual(context.CONFIG.VERSION, '3.5.0', 'VERSION constant')
+  assertEqual(context.CONFIG.VERSION, '3.6.0', 'VERSION constant')
 })
 
 test('migration creates CONNECTIONS and MESSAGES with the required columns', () => {
@@ -559,6 +559,46 @@ test('[marketplace] new listings stay Pending until an admin approves them', () 
   waDenied('getBookById', { bookId: rejected.BookID, token: waTokens.U201 }, 404, 'Book not found')
 })
 
+test('[notifications] approval and rejection notify only the book owner', () => {
+  const approvedBook = waRows('BOOKS').find((row) => row.Title === 'Approval Gate')
+  const rejectedBook = waRows('BOOKS').find((row) => row.Title === 'Reject Gate')
+  assert(approvedBook && rejectedBook, 'moderation fixtures are missing')
+
+  const approved = waRows('NOTIFICATIONS').find((row) => row.ReminderType === 'BOOK_APPROVAL' && row.BookID === approvedBook.BookID)
+  assert(approved, 'approval notification was not created')
+  assertEqual(approved.UserID, 'U202', 'approval notification owner')
+  assertEqual(approved.Title, 'Your book has been approved!', 'approval notification title')
+  assertEqual(approved.Message, "Your book 'Approval Gate' has been approved by the admin and is now available in Browse Books.", 'approval notification message')
+  assertEqual(approved.Type, 'SUCCESS', 'approval notification type')
+  assertEqual(approved.BookTitle, 'Approval Gate', 'approval notification book title')
+  assertEqual(approved.IsRead, 'No', 'approval notification read state')
+
+  const rejected = waRows('NOTIFICATIONS').find((row) => row.ReminderType === 'BOOK_REJECTION' && row.BookID === rejectedBook.BookID)
+  assert(rejected, 'rejection notification was not created')
+  assertEqual(rejected.UserID, 'U202', 'rejection notification owner')
+  assertEqual(rejected.Title, 'Your book was not approved', 'rejection notification title')
+  assertEqual(rejected.Message, "Your book 'Reject Gate' was rejected by the admin. Please check your listing details.", 'rejection notification message')
+  assertEqual(rejected.Type, 'WARNING', 'rejection notification type')
+
+  // Other users must not receive the owner's moderation notifications.
+  assert(!waRows('NOTIFICATIONS').some((row) => row.UserID !== 'U202' && ['BOOK_APPROVAL', 'BOOK_REJECTION'].includes(row.ReminderType)), 'moderation notification leaked to another user')
+
+  const ownerFeed = waOk('getMyNotifications', { token: waTokens.U202 })
+  const approvedCard = ownerFeed.notifications.find((row) => row.BookID === approvedBook.BookID && row.ReminderType === 'BOOK_APPROVAL')
+  assert(approvedCard, 'approval notification is not returned by getMyNotifications')
+  assertEqual(approvedCard.BookTitle, 'Approval Gate', 'approval payload book title')
+  assertEqual(approvedCard.BookStatus, 'Available', 'approval payload book status')
+  const rejectedCard = ownerFeed.notifications.find((row) => row.BookID === rejectedBook.BookID && row.ReminderType === 'BOOK_REJECTION')
+  assert(rejectedCard, 'rejection notification is not returned by getMyNotifications')
+  assertEqual(rejectedCard.BookStatus, 'Rejected', 'rejection payload book status')
+
+  // The feed only contains the two supported categories.
+  assert(ownerFeed.notifications.every((row) => ['BOOK_APPROVAL', 'BOOK_REJECTION', 'WHATSAPP_FOLLOWUP'].includes(row.ReminderType)), 'unrelated notification leaked into the feed')
+
+  const readerFeed = waOk('getMyNotifications', { token: waTokens.U201 })
+  assert(!readerFeed.notifications.some((row) => ['BOOK_APPROVAL', 'BOOK_REJECTION'].includes(row.ReminderType)), 'moderation notification leaked into the reader feed')
+})
+
 test('[whatsapp] phone numbers normalize to international wa.me digits', () => {
   assertEqual(wa.normalizeWhatsAppNumber_('9876543210'), '919876543210', 'plain Indian mobile')
   assertEqual(wa.normalizeWhatsAppNumber_('+91 98765 43210'), '919876543210', 'formatted Indian mobile')
@@ -586,6 +626,9 @@ test('[whatsapp] connection requires login and always uses the owner number', ()
   assertEqual(record.BookTitle, 'Clean Code', 'book title snapshot')
   assertEqual(record.InterestedUserID, 'U201', 'interested user id')
   assertEqual(record.DealOutcome || '', '', 'click must not record a completed deal')
+  const followUp = waRows('NOTIFICATIONS').find((row) => row.ReminderType === 'WHATSAPP_FOLLOWUP' && row.ConnectionID === data.ConnectionID)
+  assert(followUp, 'owner follow-up notification was not created')
+  assertEqual(followUp.Message, "Someone has contacted you about your book 'Clean Code' through WhatsApp. Was the deal completed?", 'follow-up wording')
 })
 
 test('[whatsapp] repeated clicks do not duplicate the contact or the follow-up', () => {
@@ -599,6 +642,13 @@ test('[whatsapp] repeated clicks do not duplicate the contact or the follow-up',
   const followUps = waOk('getOwnerContactFollowUps', { token: waTokens.U202 })
   assertEqual(followUps.length, 1, 'owner follow-up missing')
   assertEqual(followUps[0].BookTitle, 'Clean Code', 'follow-up book title')
+
+  const ownerNotifications = waOk('getMyNotifications', { token: waTokens.U202 }).notifications
+  const followUpCard = ownerNotifications.find((row) => row.ConnectionID === first[0].ConnectionID)
+  assert(followUpCard, 'follow-up notification is not returned by getMyNotifications')
+  assertEqual(followUpCard.BookID, 'B201', 'notification book id')
+  assertEqual(followUpCard.BookTitle, 'Clean Code', 'notification book title')
+  assertEqual(followUpCard.ConnectionStatus, 'CONTACTED', 'notification connection status')
 })
 
 test('[whatsapp] only the owner or an admin can confirm the deal', () => {
@@ -614,6 +664,9 @@ test('[whatsapp] only the owner or an admin can confirm the deal', () => {
   assert(waOk('getMyBooks', { token: waTokens.U202 }).some((row) => row.BookID === 'B201'), 'sold book missing from My Listings')
   assert(waRows('NOTIFICATIONS').some((row) => row.UserID === 'U201' && row.Title === 'Book deal update'), 'interested user was not notified')
   assertEqual(waRows('NOTIFICATIONS').filter((row) => row.ReminderType === 'WHATSAPP_FOLLOWUP' && row.ConnectionID === connectionId && row.IsRead === 'Yes').length, 1, 'follow-up was not marked read')
+  const ownerCard = waOk('getMyNotifications', { token: waTokens.U202 }).notifications.find((row) => row.ConnectionID === connectionId)
+  assert(ownerCard, 'sold follow-up disappeared from notifications')
+  assertEqual(ownerCard.ConnectionStatus, 'SOLD', 'sold status missing from the notification payload')
 })
 
 test('[whatsapp] a deal that did not complete keeps the book available', () => {
@@ -643,6 +696,9 @@ test('[whatsapp] an administrator can confirm a deal and read the connection log
   const mine = waOk('getMyConnectionHistory', { token: waTokens.U201 })
   assert(mine.some((row) => row.ConnectionID === connection.ConnectionID), 'reader history is missing the contact')
   assert(mine.every((row) => row.MyRole === 'OWNER' || row.MyRole === 'INTERESTED'), 'history role missing')
+  const ownerHistory = waOk('getMyConnectionHistory', { token: waTokens.U202 })
+  assert(ownerHistory.some((row) => row.ConnectionID === connection.ConnectionID && row.MyRole === 'OWNER'), 'owner history is missing the incoming contact')
+  assert(ownerHistory.every((row) => String(row.OwnerID) === 'U202' || String(row.InterestedUserID) === 'U202'), 'owner history contains an unrelated contact')
 })
 
 test('[whatsapp] a live deployment adds missing sheet columns before writing', () => {

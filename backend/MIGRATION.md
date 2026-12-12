@@ -12,6 +12,8 @@ The migration is additive. `migrateConnectionDatabase()` ensures the existing `B
 
 WhatsApp contacts reuse the existing `CONNECTIONS` sheet. They are identified by `ConnectionType` = `WHATSAPP_PURCHASE` or `WHATSAPP_EXCHANGE`; the existing deal/chat columns hold the book, owner, interested reader, type, date, and outcome. Owner follow-ups and admin notices reuse `NOTIFICATIONS`. **No new sheet is created.** Older chat/deal rows remain as history and are not imported into the WhatsApp flow.
 
+Book moderation notifications also reuse `NOTIFICATIONS`: `ReminderType = BOOK_APPROVAL | BOOK_REJECTION` with `BookID` and `BookTitle` snapshotted so the cover and listing link still work after rejection. The migration appends those two columns when missing.
+
 ## WhatsApp contact flow
 
 - `recordWhatsAppConnection` requires a logged-in reader, rejects their own listing, checks the listing type and availability, normalizes the owner's phone to international digits, and returns the `wa.me` URL plus a prefilled message. It writes one `CONNECTIONS` row, notifies active admins, and creates the owner follow-up notification. It never marks the book Sold or Exchanged.
@@ -20,7 +22,8 @@ WhatsApp contacts reuse the existing `CONNECTIONS` sheet. They are identified by
 - `getOwnerContactFollowUps` lists pending owner confirmations.
 - `confirmWhatsAppDeal` is restricted to the book owner or an active admin. `SOLD`/`EXCHANGED` update `BOOKS.Status`, remove the book from Browse, keep it in My Listings, and notify the interested reader. `NOT_COMPLETED` keeps the book Available and visible.
 - `getAdminConnections` returns the admin connection log and is admin-only.
-- The owner can also answer the follow-up from **My Listings** or the notification panel; the admin can answer it from **Admin → WhatsApp connections**.
+- The owner can also answer the follow-up from **My Listings** or the **Notifications** page; the admin can answer it from **Admin → WhatsApp connections**.
+- `approveBook` and `rejectBook` create a notification for the book owner only (`BOOK_APPROVAL` / `BOOK_REJECTION`). `getMyNotifications` now returns only those two categories plus `WHATSAPP_FOLLOWUP`, newest first, enriched with the current book title, cover, status, and connection status. The interested reader sees the WhatsApp outcome in their Connections history.
 
 Phone normalization accepts a stored Indian 10-digit mobile (`9876543210`), a `+91`/`0091` form, or a deliberately entered international number (8–15 digits). It never guesses a country code for a short/local number, and the owner phone is never exposed in public book payloads — the book detail response only includes `OwnerWhatsAppAvailable`.
 
@@ -60,12 +63,12 @@ Requires Node 20+ and a Google account that owns the Apps Script project.
 ### Tests before deploying
 
 ```
-npm run test:backend     # 18 checks against real Code.gs/Connections.gs/WhatsApp.gs/Exchange.gs
+npm run test:backend     # 19 checks against real Code.gs/Connections.gs/WhatsApp.gs/Exchange.gs
 npm run build:backend    # single-file build
 $env:BACKEND_BUNDLE='1'; npm run test:backend   # same suite against the bundle
 ```
 
-The suite loads the real backend into a VM with an in-memory Google Sheets fake and drives every call through `doPost`. It covers the WhatsApp contact record, international phone normalization, duplicate prevention, owner/admin authorization, Sold/Exchanged/Not-completed outcomes, admin connection history, book approval/browse filtering, and the additive migration.
+The suite loads the real backend into a VM with an in-memory Google Sheets fake and drives every call through `doPost`. It covers the WhatsApp contact record, international phone normalization, duplicate prevention, owner/admin authorization, Sold/Exchanged/Not-completed outcomes, approval/rejection owner notifications, notification retrieval, admin connection history, book approval/browse filtering, and the additive migration.
 
 ### Option B - manual deploy
 
@@ -84,10 +87,10 @@ npm run check:backend
 
 It reads the API URL from `src/api/client.js`, compares the live `CONFIG.VERSION` with `backend/Code.gs`, and probes the WhatsApp connection actions plus the retained legacy transaction actions.
 
-Expected result once the backend is live (version `3.5.0`):
+Expected result once the backend is live (version `3.6.0`):
 
 ```
-  deployed version 3.5.0
+  deployed version 3.6.0
   OK       recordWhatsAppConnection  action handled -> Authentication required
   OK       getMyConnectionHistory    action handled -> Authentication required
   OK       confirmWhatsAppDeal       action handled -> Authentication required

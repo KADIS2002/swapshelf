@@ -20,7 +20,7 @@
 /* ───────────────────────────── CONFIG ───────────────────────────── */
 
 var CONFIG = {
-  VERSION: '3.5.0',
+  VERSION: '3.6.0',
   TOKEN_TTL_SECONDS: 7 * 24 * 60 * 60,
   HASH_ITERATIONS: 500,
   MAX_LOGIN_ATTEMPTS: 5,
@@ -87,7 +87,7 @@ var HEADERS = {
     'ConditionListed', 'ConditionReceived', 'InspectionResult', 'InspectionNotes',
     'InspectionImageURL', 'InspectedByAdminID', 'InspectedAt'
   ],
-  NOTIFICATIONS: ['NotificationID', 'UserID', 'ConnectionID', 'Title', 'Message', 'Type', 'IsRead', 'CreatedAt', 'ReminderDealID', 'ReminderType', 'DeliveryStatus'],
+  NOTIFICATIONS: ['NotificationID', 'UserID', 'ConnectionID', 'Title', 'Message', 'Type', 'IsRead', 'CreatedAt', 'ReminderDealID', 'ReminderType', 'DeliveryStatus', 'BookID', 'BookTitle'],
   LEGACY_NOTIFICATIONS: ['NotificationID', 'UserID', 'ExchangeID', 'ConnectionID', 'Title', 'Message', 'Type', 'IsRead', 'CreatedAt'],
   LEGACY_MESSAGES: ['MessageID', 'ConnectionID', 'SenderID', 'Message', 'CreatedAt'],
   DISPUTES: [
@@ -1227,11 +1227,47 @@ function getAllBooks(p) {
   return { message: 'All books', data: list };
 }
 
+/**
+ * Notify a book owner that an administrator approved or rejected their
+ * listing. Reuses the NOTIFICATIONS sheet; BookID/BookTitle are snapshotted so
+ * the Notifications page can show the cover and link even if the book is
+ * rejected (and therefore absent from Browse).
+ */
+function notifyBookModeration_(book, approved) {
+  var ownerId = book && book.SellerID;
+  if (!ownerId) return;
+  try {
+    // A live deployment may not have run the additive migration yet; make sure
+    // BookID/BookTitle can be stored instead of silently dropping them.
+    if (typeof ensureWhatsAppSchema_ === 'function') ensureWhatsAppSchema_();
+    appendRecord_(SHEET.NOTIFICATIONS, {
+      NotificationID: generateID('N'),
+      UserID: ownerId,
+      ConnectionID: '',
+      Title: approved ? 'Your book has been approved!' : 'Your book was not approved',
+      Message: approved
+        ? "Your book '" + book.Title + "' has been approved by the admin and is now available in Browse Books."
+        : "Your book '" + book.Title + "' was rejected by the admin. Please check your listing details.",
+      Type: approved ? 'SUCCESS' : 'WARNING',
+      IsRead: 'No',
+      CreatedAt: nowStamp_(),
+      ReminderDealID: '',
+      ReminderType: approved ? 'BOOK_APPROVAL' : 'BOOK_REJECTION',
+      DeliveryStatus: 'DELIVERED',
+      BookID: book.BookID,
+      BookTitle: book.Title
+    });
+  } catch (err) {
+    console.error('Book moderation notification failed: ' + err);
+  }
+}
+
 function approveBook(p) {
   checkAdmin(p);
   var book = getBookOrFail_(p.bookId);
   if (book.Status !== BOOK_STATUS.PENDING && book.Status !== BOOK_STATUS.REJECTED) fail_('Only pending or rejected books can be approved');
   updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.AVAILABLE });
+  notifyBookModeration_(book, true);
   return { message: 'Book approved', data: { BookID: book.BookID, Status: BOOK_STATUS.AVAILABLE } };
 }
 
@@ -1242,6 +1278,7 @@ function rejectBook(p) {
   if (book.ReservedExchangeID) fail_('This book is reserved for an exchange. Cancel the exchange first.');
   var reason = str_(p.reason, 'Reason', { required: true, min: 5, max: 500 });
   updateRecord_(SHEET.BOOKS, book._row, { Status: BOOK_STATUS.REJECTED, RejectionReason: reason });
+  notifyBookModeration_(book, false);
   return { message: 'Book rejected', data: { BookID: book.BookID, Status: BOOK_STATUS.REJECTED } };
 }
 

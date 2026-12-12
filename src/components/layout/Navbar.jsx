@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Bell, BookOpen, Home, LogOut, Menu, MessageCircle, ShoppingBag, User, X } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
-import NotificationBell from './NotificationBell'
 
 const Navbar = () => {
   const [open, setOpen] = useState(false)
@@ -85,17 +84,14 @@ const Navbar = () => {
             )}
 
             {userToken || adminToken ? (
-              <>
-                {userToken && <NotificationBell />}
-                <button
-                  onClick={handleLogout}
-                  className="text-charcoal/60 hover:text-red-600 transition-colors"
-                  title="Log out"
-                  aria-label="Log out"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </>
+              <button
+                onClick={handleLogout}
+                className="text-charcoal/60 hover:text-red-600 transition-colors"
+                title="Log out"
+                aria-label="Log out"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
             ) : (
               <>
                 <Link to="/login" className={linkClass('/login')}>
@@ -112,7 +108,6 @@ const Navbar = () => {
           </div>
 
           <div className="md:hidden flex items-center gap-2">
-            {userToken && <NotificationBell />}
             <button
               type="button"
               className="text-charcoal"

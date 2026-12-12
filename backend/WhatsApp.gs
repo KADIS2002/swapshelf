@@ -141,7 +141,7 @@ function notifyWhatsAppFollowUp_(ownerId, connectionId, bookTitle) {
       UserID: ownerId,
       ConnectionID: connectionId,
       Title: 'Book deal follow-up',
-      Message: "Someone has contacted you about your book '" + bookTitle + "' through WhatsApp. Have you completed the deal?",
+      Message: "Someone has contacted you about your book '" + bookTitle + "' through WhatsApp. Was the deal completed?",
       Type: 'ACTION',
       IsRead: 'No',
       CreatedAt: nowStamp_(),

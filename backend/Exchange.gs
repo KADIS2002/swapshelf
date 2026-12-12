@@ -1680,15 +1680,45 @@ function adminCancelExchange(p) {
 
 /* ───────────────────── NOTIFICATIONS ───────────────────── */
 
+/**
+ * The Notifications page only shows listing decisions (approved/rejected) and
+ * WhatsApp follow-ups. Legacy chat, reservation and other informational rows
+ * stay in the sheet but are not part of this page.
+ */
+function isDashboardNotification_(notification) {
+  var reminderType = String(notification.ReminderType || '');
+  if (reminderType === 'WHATSAPP_FOLLOWUP' || reminderType === 'BOOK_APPROVAL' || reminderType === 'BOOK_REJECTION') return true;
+  var title = String(notification.Title || '');
+  return title === 'Book deal follow-up' || title === 'Your book has been approved!' || title === 'Your book was not approved';
+}
+
 function getMyNotifications(p) {
   var user = validateUser(p);
+  var books = toMap_(getSheetData(SHEET.BOOKS), 'BookID');
+  var connections = toMap_(getSheetData(SHEET.CONNECTIONS), 'ConnectionID');
   var all = getSheetData(SHEET.NOTIFICATIONS)
-    .filter(function (n) { return n.UserID === user.UserID; })
-    .sort(function (a, b) { return b._row - a._row; });
+    .filter(function (n) { return String(n.UserID) === String(user.UserID) && isDashboardNotification_(n); })
+    .sort(function (a, b) {
+      var difference = whatsAppTime_(b.CreatedAt) - whatsAppTime_(a.CreatedAt);
+      return difference || (b._row - a._row);
+    });
 
   var notifications = all.slice(0, 100).map(function (n) {
     var out = stripRow_(n);
     out.IsRead = isYes_(n.IsRead);
+
+    var connection = n.ConnectionID ? connections[String(n.ConnectionID)] : null;
+    if (!out.BookID && connection) out.BookID = connection.DealBookID || connection.BookID || '';
+    if (!out.BookTitle && connection) out.BookTitle = connection.BookTitle || '';
+    out.ConnectionStatus = connection ? String(connection.Status || '') : '';
+    out.ConnectionType = connection ? String(connection.ConnectionType || '') : '';
+
+    var book = out.BookID ? books[String(out.BookID)] : null;
+    if (book) {
+      out.BookTitle = out.BookTitle || book.Title;
+      out.BookImage = book.ImageURL || '';
+      out.BookStatus = book.Status || '';
+    }
     return out;
   });
   var unread = all.filter(function (n) { return !isYes_(n.IsRead); }).length;
