@@ -15,8 +15,9 @@ import Skeleton from '../components/common/Skeleton'
 import EmptyState from '../components/common/EmptyState'
 import StatusBadge from '../components/common/StatusBadge'
 import Button from '../components/common/Button'
-import { CheckCircle2, MessageCircle, Repeat2, XCircle } from 'lucide-react'
+import { Bell, CheckCircle2, MessageCircle, Repeat2, XCircle } from 'lucide-react'
 import { toList } from '../utils/normalize'
+import { useNotifications } from '../contexts/NotificationContext'
 
 const Toast = useToast
 
@@ -39,12 +40,14 @@ const supportsListingType = (listingType, action) =>
 const MyBooks = () => {
   const navigate = useNavigate()
   const { userToken } = useAuth()
+  const { notifications, markRead } = useNotifications()
   const [books, setBooks] = useState([])
   const [followUps, setFollowUps] = useState([])
   const [loading, setLoading] = useState(true)
   const [deletingId, setDeletingId] = useState(null)
   const [statusUpdatingId, setStatusUpdatingId] = useState(null)
   const toast = Toast()
+  const exchangeUpdates = notifications.filter((item) => String(item.ReminderType || '').startsWith('EXCHANGE_'))
 
   useEffect(() => {
     loadMyBooks()
@@ -170,6 +173,30 @@ const MyBooks = () => {
           Add Book
         </Link>
       </div>
+
+      {exchangeUpdates.length > 0 && (
+        <section className="mb-8" aria-label="Exchange notifications">
+          <div className="mb-3 flex items-center gap-2">
+            <Bell className="h-5 w-5 text-forest" />
+            <h3 className="font-serif text-lg font-semibold text-charcoal">Exchange updates</h3>
+            {exchangeUpdates.some((item) => !item.IsRead) && <span className="rounded-full bg-forest/10 px-2 py-0.5 text-xs font-medium text-forest">New</span>}
+          </div>
+          <div className="space-y-3">
+            {exchangeUpdates.map((item) => (
+              <div key={item.NotificationID} className={`rounded-2xl border border-line bg-white p-4 ${item.IsRead ? 'opacity-80' : ''}`}>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-charcoal">{item.Title}</p>
+                    <p className="mt-1 text-sm leading-6 text-charcoal/65">{item.Message}</p>
+                    <p className="mt-2 text-xs text-charcoal/45">{formatDate(item.CreatedAt)}</p>
+                  </div>
+                  {!item.IsRead && <Button size="sm" variant="outline" onClick={() => markRead(item.NotificationID)}>Mark as read</Button>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {followUps.length > 0 && (
         <div className="mb-8">

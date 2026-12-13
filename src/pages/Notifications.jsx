@@ -33,6 +33,7 @@ const isFollowUp = (notification) =>
   notification.Title === 'Book deal follow-up'
 
 const isExchangeOffer = (notification) => notification.ReminderType === 'WHATSAPP_EXCHANGE_OFFER'
+const isExchangeOutcome = (notification) => String(notification.ReminderType || '').startsWith('EXCHANGE_')
 
 const KIND = {
   approved: {
@@ -77,6 +78,13 @@ const KIND = {
     badge: 'bg-charcoal/10 text-charcoal/65 border-charcoal/20',
     label: 'Deal not completed',
   },
+  exchangeAccepted: {
+    icon: Repeat2,
+    iconClass: 'bg-forest/10 text-forest',
+    borderClass: 'border-l-forest',
+    badge: 'bg-forest/15 text-forest border-forest/30',
+    label: 'Exchange accepted',
+  },
   unavailable: {
     icon: XCircle,
     iconClass: 'bg-charcoal/10 text-charcoal/60',
@@ -89,6 +97,12 @@ const KIND = {
 const kindOf = (notification) => {
   if (isApproval(notification)) return KIND.approved
   if (isRejection(notification)) return KIND.rejected
+  if (isExchangeOutcome(notification)) {
+    if (notification.ReminderType.indexOf('REJECTED') >= 0) return KIND.rejected
+    if (notification.ReminderType === 'EXCHANGE_COMPLETED') return KIND.exchanged
+    if (['EXCHANGE_CANCELLED', 'EXCHANGE_INSPECTION_REJECTED', 'EXCHANGE_RETURN_IN_PROGRESS'].includes(notification.ReminderType)) return KIND.notCompleted
+    return KIND.exchangeAccepted
+  }
   if (isFollowUp(notification)) {
     if (notification.ConnectionStatus === 'SOLD') return KIND.sold
     if (notification.ConnectionStatus === 'EXCHANGED') return KIND.exchanged
@@ -123,7 +137,7 @@ const Notifications = () => {
   const relevant = useMemo(
     () =>
       notifications
-        .filter((notification) => isApproval(notification) || isRejection(notification) || isFollowUp(notification) || isExchangeOffer(notification))
+        .filter((notification) => isApproval(notification) || isRejection(notification) || isFollowUp(notification) || isExchangeOffer(notification) || isExchangeOutcome(notification))
         .sort((a, b) => timeValue(b.CreatedAt) - timeValue(a.CreatedAt)),
     [notifications],
   )

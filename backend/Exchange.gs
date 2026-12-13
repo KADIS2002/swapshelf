@@ -155,7 +155,11 @@ function applyExchangeStatus_(ex, next, actor, action, details, extra) {
   updateRecord_(SHEET.EXCHANGE, ex._row, changes);
   Object.keys(changes).forEach(function (k) { ex[k] = changes[k]; });
 
-  if (from !== next) logExchange_(ex.ExchangeID, actor, action || 'STATUS_CHANGE', from, next, details);
+  if (from !== next) {
+    logExchange_(ex.ExchangeID, actor, action || 'STATUS_CHANGE', from, next, details);
+    try { notifyExchangeStatusChange_(ex, from, next, details); }
+    catch (notificationError) { console.error('Exchange outcome notification failed: ' + notificationError); }
+  }
   return next;
 }
 
@@ -238,6 +242,74 @@ function notifyAdmins_(exchangeId, title, message, type) {
 function notifyBoth_(ex, title, message, type) {
   notify_(ex.OfferedByUserID, ex.ExchangeID, title, message, type);
   notify_(ex.WantedFromUserID, ex.ExchangeID, title, message, type);
+}
+
+// Deliver key exchange outcomes through the active notifications API as well
+// as the legacy exchange sheet. The event key is stable per exchange/status,
+// so repeated status writes cannot create duplicate user-facing notices.
+function notifyExchangeStatusChange_(ex, from, next, details) {
+  var event = '', title = '', type = 'INFO', recipients = [];
+  if (from === EXCHANGE_STATUS.PENDING_OWNER_APPROVAL && next === EXCHANGE_STATUS.PENDING_ADMIN_APPROVAL) {
+    event = 'EXCHANGE_ACCEPTED';
+    title = 'Exchange request accepted';
+    type = 'SUCCESS';
+    recipients = [ex.OfferedByUserID, ex.WantedFromUserID];
+  } else if (next === EXCHANGE_STATUS.REJECTED_BY_OWNER) {
+    event = 'EXCHANGE_REJECTED_BY_OWNER';
+    title = 'Exchange request rejected';
+    type = 'WARNING';
+    recipients = [ex.OfferedByUserID];
+  } else if (next === EXCHANGE_STATUS.REJECTED_BY_ADMIN) {
+    event = 'EXCHANGE_REJECTED_BY_ADMIN';
+    title = 'Exchange request rejected';
+    type = 'WARNING';
+    recipients = [ex.OfferedByUserID, ex.WantedFromUserID];
+  } else if (next === EXCHANGE_STATUS.COMPLETED) {
+    event = 'EXCHANGE_COMPLETED';
+    title = 'Exchange completed';
+    type = 'SUCCESS';
+    recipients = [ex.OfferedByUserID, ex.WantedFromUserID];
+  } else if (next === EXCHANGE_STATUS.CANCELLED) {
+    event = 'EXCHANGE_CANCELLED';
+    title = 'Exchange cancelled';
+    type = 'WARNING';
+    recipients = [ex.OfferedByUserID, ex.WantedFromUserID];
+  } else if (next === EXCHANGE_STATUS.INSPECTION_REJECTED) {
+    event = 'EXCHANGE_INSPECTION_REJECTED';
+    title = 'Exchange inspection rejected';
+    type = 'WARNING';
+    recipients = [ex.OfferedByUserID, ex.WantedFromUserID];
+  } else if (next === EXCHANGE_STATUS.RETURN_IN_PROGRESS) {
+    event = 'EXCHANGE_RETURN_IN_PROGRESS';
+    title = 'Exchange return started';
+    type = 'WARNING';
+    recipients = [ex.OfferedByUserID, ex.WantedFromUserID];
+  }
+  if (!event) return;
+
+  ensureWhatsAppSchema_();
+  var offered = getSheetData(SHEET.BOOKS).filter(function (b) { return sameExchangeId_(b.BookID, ex.OfferedBookID); })[0];
+  var wanted = getSheetData(SHEET.BOOKS).filter(function (b) { return sameExchangeId_(b.BookID, ex.WantedBookID); })[0];
+  var offeredTitle = offered ? offered.Title : ex.OfferedBookID;
+  var wantedTitle = wanted ? wanted.Title : ex.WantedBookID;
+  var message = 'Exchange ' + ex.ExchangeID + ' status: ' + next + '. Requested book: "' + wantedTitle + '" (' + ex.WantedBookID + '); offered book: "' + offeredTitle + '" (' + ex.OfferedBookID + ').';
+  if (details) message += ' Details: ' + String(details);
+
+  recipients.forEach(function (userId) {
+    if (!userId) return;
+    var duplicate = getSheetData(SHEET.NOTIFICATIONS).some(function (n) {
+      return sameExchangeId_(n.UserID, userId) &&
+        sameExchangeId_(n.ReminderDealID, ex.ExchangeID) &&
+        String(n.ReminderType || '') === event;
+    });
+    if (duplicate) return;
+    appendRecord_(SHEET.NOTIFICATIONS, {
+      NotificationID: generateID('N'), UserID: userId, ConnectionID: '',
+      Title: title, Message: message, Type: type, IsRead: 'No', CreatedAt: nowStamp_(),
+      ReminderDealID: ex.ExchangeID, ReminderType: event, DeliveryStatus: 'DELIVERED',
+      BookID: ex.WantedBookID || '', BookTitle: wantedTitle || ''
+    });
+  });
 }
 
 /* ───────────────────── BOOK ELIGIBILITY / RESERVATION ───────────────────── */
@@ -1687,6 +1759,7 @@ function adminCancelExchange(p) {
  */
 function isDashboardNotification_(notification) {
   var reminderType = String(notification.ReminderType || '');
+  if (/^EXCHANGE_/.test(reminderType)) return true;
   if (reminderType === 'WHATSAPP_FOLLOWUP' || reminderType === 'WHATSAPP_EXCHANGE_OFFER' || reminderType === 'BOOK_APPROVAL' || reminderType === 'BOOK_REJECTION') return true;
   var title = String(notification.Title || '');
   return title === 'Book deal follow-up' || title === 'Your book has been approved!' || title === 'Your book was not approved';

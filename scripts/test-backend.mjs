@@ -337,7 +337,57 @@ test('health check reports the new backend version', () => {
   const response = context.doGet({ parameter: {} })
   const body = JSON.parse(response.getContent())
   assertEqual(body.data.version, context.CONFIG.VERSION, 'health version')
-  assertEqual(context.CONFIG.VERSION, '3.7.0', 'VERSION constant')
+  assertEqual(context.CONFIG.VERSION, '3.8.0', 'VERSION constant')
+})
+
+test('[exchange notifications] outcomes reach the correct participants once and persist', () => {
+  const scenario = makeSandbox()
+  const sc = scenario.context
+  sc.initializeSheets()
+  const requester = { UserID: 'U901', Name: 'Exchange Requester', Email: 'requester@example.com', Phone: '9876543210', District: 'Kochi', Role: 'User', Status: 'Active', JoinedDate: '2026-01-01', PasswordHash: 'x', Salt: 's' }
+  const owner = { UserID: 'U902', Name: 'Exchange Owner', Email: 'owner@example.com', Phone: '9876543211', District: 'Kochi', Role: 'User', Status: 'Active', JoinedDate: '2026-01-01', PasswordHash: 'x', Salt: 's' }
+  sc.appendRecord_('USERS', requester)
+  sc.appendRecord_('USERS', owner)
+  sc.appendRecord_('BOOKS', { BookID: 'B901', SellerID: requester.UserID, Title: 'Offered Book', Author: 'Author A', ListingType: 'Exchange', Status: 'Available' })
+  sc.appendRecord_('BOOKS', { BookID: 'B902', SellerID: owner.UserID, Title: 'Requested Book', Author: 'Author B', ListingType: 'Exchange', Status: 'Available' })
+
+  const cases = [
+    { id: 'E901', from: 'PENDING_OWNER_APPROVAL', to: 'PENDING_ADMIN_APPROVAL', expected: 2, type: 'EXCHANGE_ACCEPTED' },
+    { id: 'E902', from: 'PENDING_OWNER_APPROVAL', to: 'REJECTED_BY_OWNER', expected: 1, type: 'EXCHANGE_REJECTED_BY_OWNER' },
+    { id: 'E903', from: 'PENDING_ADMIN_APPROVAL', to: 'REJECTED_BY_ADMIN', expected: 2, type: 'EXCHANGE_REJECTED_BY_ADMIN' },
+    { id: 'E904', from: 'AWAITING_USER_CONFIRMATION', to: 'COMPLETED', expected: 2, type: 'EXCHANGE_COMPLETED' },
+    { id: 'E905', from: 'PENDING_OWNER_APPROVAL', to: 'CANCELLED', expected: 2, type: 'EXCHANGE_CANCELLED' },
+    { id: 'E906', from: 'BOTH_RECEIVED_AT_CENTRE', to: 'INSPECTION_REJECTED', expected: 2, type: 'EXCHANGE_INSPECTION_REJECTED' },
+    { id: 'E907', from: 'DISPUTED', to: 'RETURN_IN_PROGRESS', expected: 2, type: 'EXCHANGE_RETURN_IN_PROGRESS' },
+  ]
+
+  cases.forEach((item) => {
+    const exchange = {
+      ExchangeID: item.id, OfferedBookID: 'B901', OfferedByUserID: requester.UserID,
+      WantedBookID: 'B902', WantedFromUserID: owner.UserID,
+      Status: item.from, ExchangeStatus: item.from,
+    }
+    sc.appendRecord_('EXCHANGE', exchange)
+    exchange._row = sc.getSheetData('EXCHANGE').find((row) => row.ExchangeID === item.id)._row
+    sc.applyExchangeStatus_(exchange, item.to, owner, 'TEST_STATUS', 'Regression test details')
+
+    let userNotices = sc.getSheetData('NOTIFICATIONS').filter((row) => row.ReminderDealID === item.id)
+    assertEqual(userNotices.length, item.expected, `${item.type} recipient count`)
+    assert(userNotices.every((row) => [requester.UserID, owner.UserID].includes(row.UserID)), `${item.type} used an unrelated UserID`)
+    assert(userNotices.every((row) => row.Message.includes('Requested Book') && row.Message.includes('Offered Book')), `${item.type} omitted book details`)
+    assert(userNotices.every((row) => row.ReminderType === item.type), `${item.type} was not saved with its event key`)
+
+    sc.applyExchangeStatus_(exchange, item.to, owner, 'TEST_REPEAT', 'Repeated update')
+    userNotices = sc.getSheetData('NOTIFICATIONS').filter((row) => row.ReminderDealID === item.id)
+    assertEqual(userNotices.length, item.expected, `${item.type} duplicate count`)
+
+    const requesterToken = sc.createToken_(requester)
+    const ownerToken = sc.createToken_(owner)
+    const requesterInbox = sc.getMyNotifications({ token: requesterToken }).data.notifications.filter((row) => row.ReminderDealID === item.id)
+    const ownerInbox = sc.getMyNotifications({ token: ownerToken }).data.notifications.filter((row) => row.ReminderDealID === item.id)
+    assertEqual(requesterInbox.length, 1, `${item.type} requester inbox count`)
+    assertEqual(ownerInbox.length, item.expected === 2 ? 1 : 0, `${item.type} owner inbox count`)
+  })
 })
 
 test('migration creates CONNECTIONS and MESSAGES with the required columns', () => {
