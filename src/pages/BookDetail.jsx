@@ -9,8 +9,9 @@ import Button from '../components/common/Button'
 import Card from '../components/common/Card'
 import ConditionBadge from '../components/common/ConditionBadge'
 import StatusBadge from '../components/common/StatusBadge'
-import { MapPin, RefreshCw, Edit, Trash2, MessageCircle } from 'lucide-react'
+import { MapPin, RefreshCw, Edit, Trash2, MessageCircle, Heart } from 'lucide-react'
 import { toObject } from '../utils/normalize'
+import { useWishlist } from '../contexts/WishlistContext'
 
 const Toast = useToast
 
@@ -27,6 +28,7 @@ const BookDetail = () => {
   const navigate = useNavigate()
   const location = useLocation()
   const { userToken, user } = useAuth()
+  const { isSaved, isPending, toggle } = useWishlist()
   const [book, setBook] = useState(null)
   const [loading, setLoading] = useState(true)
   const [action, setAction] = useState(null)
@@ -142,6 +144,14 @@ const BookDetail = () => {
     }
   }
 
+  const handleWishlist = async () => {
+    if (!userToken) {
+      navigate('/login', { state: { from: location.pathname } })
+      return
+    }
+    if (book?.BookID) await toggle(book)
+  }
+
   if (loading) {
     return (
       <div className="container-page py-12">
@@ -184,6 +194,8 @@ const BookDetail = () => {
   const district = book.SellerDistrict || book.District
   const offersBoth = isSell && isExchange
   const whatsAppUnavailable = book.OwnerWhatsAppAvailable === false
+  const wishlistSaved = isSaved(book.BookID)
+  const wishlistPending = isPending(book.BookID)
 
   return (
     <div className="container-page py-8">
@@ -309,6 +321,19 @@ const BookDetail = () => {
                   BUY
                 </Button>
               )}
+
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                loading={wishlistPending}
+                disabled={wishlistPending}
+                onClick={handleWishlist}
+                className="w-full"
+              >
+                <Heart className="w-4 h-4 mr-2" fill={wishlistSaved ? 'currentColor' : 'none'} />
+                {wishlistSaved ? 'Remove from Wishlist' : 'Add to Wishlist'}
+              </Button>
 
               {isExchange && (
                 <Button

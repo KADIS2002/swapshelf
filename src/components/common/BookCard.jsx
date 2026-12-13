@@ -9,8 +9,9 @@ const BookCard = ({ book }) => {
   const navigate = useNavigate()
   const location = useLocation()
   const { userToken } = useAuth()
-  const { isSaved, toggle } = useWishlist()
+  const { isSaved, isPending, toggle } = useWishlist()
   const saved = isSaved(book.BookID)
+  const wishlistPending = isPending(book.BookID)
   const isSell = String(book.ListingType || '').toLowerCase().includes('sell')
   const isExchange = String(book.ListingType || '').toLowerCase().includes('exchange')
   const available = !book.Status || book.Status === 'Available'
@@ -32,8 +33,8 @@ const BookCard = ({ book }) => {
       </Link>
       <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-[10px] font-semibold uppercase tracking-[.14em] text-forest shadow-sm backdrop-blur">{book.Condition || 'Pre-loved'}</span>
       {book.Status && book.Status !== 'Available' && <span className="absolute bottom-3 left-3 rounded-full bg-charcoal/85 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-cream">{book.Status}</span>}
-      <button type="button" onClick={handleWishlist} aria-pressed={saved} aria-label={saved ? `Remove ${book.Title} from wishlist` : `Add ${book.Title} to wishlist`} className={`wishlist-heart absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/70 bg-white/90 shadow-sm backdrop-blur ${saved ? 'is-saved' : ''}`}>
-        <Heart className="h-[18px] w-[18px]" fill={saved ? 'currentColor' : 'none'} strokeWidth={1.7}/>
+      <button type="button" onClick={handleWishlist} disabled={wishlistPending} aria-busy={wishlistPending} aria-pressed={saved} aria-label={wishlistPending ? 'Updating wishlist' : saved ? `Remove ${book.Title} from wishlist` : `Add ${book.Title} to wishlist`} className={`wishlist-heart absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/70 bg-white/90 shadow-sm backdrop-blur disabled:opacity-60 ${saved ? 'is-saved' : ''}`}>
+        <Heart className={`h-[18px] w-[18px] ${wishlistPending ? 'animate-pulse' : ''}`} fill={saved ? 'currentColor' : 'none'} strokeWidth={1.7}/>
       </button>
     </div>
     <div className="flex min-h-[172px] flex-1 flex-col p-3.5 sm:p-4">

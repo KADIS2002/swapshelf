@@ -1,23 +1,21 @@
-import { BookOpen, Mail } from 'lucide-react'
+import { BookOpen } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
-const adminEmail = import.meta.env.VITE_ADMIN_EMAIL?.trim()
-
-const Footer = () => <footer className="mt-auto border-t border-line bg-[rgba(255,252,246,0.92)] backdrop-blur-[12px]">
-  <div className="container-page">
-    <div className="grid gap-10 py-12 sm:grid-cols-2 sm:py-14 lg:grid-cols-[1.5fr_1fr_auto] lg:items-start lg:gap-16">
+const Footer = () => <footer className="mt-auto bg-white">
+  <div className="px-12 pt-14 pb-6">
+    <div className="grid items-start gap-8 lg:grid-cols-3 lg:gap-12">
       <div>
         <Link to="/" className="inline-flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-cream shadow-sm"><BookOpen size={20}/></span>
           <span className="font-serif text-2xl font-bold tracking-tight text-charcoal">SwapShelf</span>
         </Link>
         <p className="mt-4 font-serif text-lg italic text-primary">Give Books a Second Chapter.</p>
-        <p className="mt-2 max-w-sm text-sm leading-6 text-charcoal/60">A community for discovering pre-loved books, sharing stories, and finding your next favourite read.</p>
+        <p className="mt-2 max-w-[420px] text-sm leading-6 text-ink-muted">A community for discovering pre-loved books, sharing stories, and finding your next favourite read.</p>
       </div>
 
       <div>
         <h2 className="font-sans text-xs font-semibold uppercase tracking-[.2em] text-charcoal">Explore</h2>
-        <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm text-charcoal/65">
+        <div className="mt-4 grid grid-cols-2 gap-x-14 text-sm leading-[44px] text-ink-muted">
           <Link className="footer-link" to="/">Home</Link>
           <Link className="footer-link" to="/books">Browse Books</Link>
           <Link className="footer-link" to="/register">Share Your Books</Link>
@@ -27,16 +25,15 @@ const Footer = () => <footer className="mt-auto border-t border-line bg-[rgba(25
 
       <div>
         <h2 className="font-sans text-xs font-semibold uppercase tracking-[.2em] text-charcoal">Contact</h2>
-        <p className="mt-4 text-sm text-charcoal/60">Questions or feedback?</p>
-        <div className="mt-4 flex items-center gap-3" aria-label="Contact">
-          {adminEmail ? <a href={`mailto:${adminEmail}`} aria-label="Email SwapShelf admin" title={adminEmail} className="footer-social"><Mail size={18}/></a> : <span aria-label="Admin email is not configured" title="Admin email is not configured" className="footer-social cursor-not-allowed opacity-60"><Mail size={18}/></span>}
-          <span className="text-sm font-medium text-charcoal/70">Email us</span>
+        <div className="mt-4 text-sm leading-[44px] text-ink-muted">
+          <p>Contact us:</p>
+          <a href="mailto:khadijahrootme@gmail.com" className="footer-link max-w-full break-words text-primary">khadijahrootme@gmail.com</a>
         </div>
       </div>
     </div>
 
-    <div className="flex flex-col gap-2 border-t border-line py-5 text-xs text-charcoal/50 sm:flex-row sm:items-center sm:justify-between">
-      <span>© {new Date().getFullYear()} SwapShelf. Stories find new homes.</span>
+    <div className="mt-12 flex flex-col gap-2 border-t border-line pt-6 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between">
+      <span>© 2026 SwapShelf. Stories find new homes.</span>
       <Link to="/admin/login" className="footer-link">Admin</Link>
     </div>
   </div>

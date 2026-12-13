@@ -12,8 +12,8 @@
  *
  *   npm run check:backend
  *
- * Exit code 0 means the live deployment understands the WhatsApp connection
- * actions (plus the legacy transaction actions).
+ * Exit code 0 means the live deployment understands the required wishlist,
+ * WhatsApp, chat, and transaction actions.
  */
 
 import fs from 'node:fs'
@@ -44,6 +44,9 @@ function findRepoVersion() {
 // "unknown action" check; the API should then reject the request for auth or
 // validation. Keep this list aligned with the implemented transaction routes.
 const REQUIRED_ACTIONS = [
+  { action: 'getMyWishlist', body: {} },
+  { action: 'addToWishlist', body: { bookId: 'CHECK' } },
+  { action: 'removeFromWishlist', body: { bookId: 'CHECK' } },
   { action: 'recordWhatsAppConnection', body: { bookId: 'CHECK', connectionType: 'PURCHASE' } },
   { action: 'getMyConnectionHistory', body: {} },
   { action: 'getOwnerContactFollowUps', body: {} },
@@ -156,7 +159,7 @@ async function main() {
     return
   }
 
-  console.log(`RESULT: all ${rows.length} required WhatsApp, chat, and transaction actions are live.`)
+  console.log(`RESULT: all ${rows.length} required wishlist, WhatsApp, chat, and transaction actions are live.`)
 }
 
 main().catch((err) => {
