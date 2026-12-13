@@ -11,7 +11,7 @@ export default {
         forest: '#09251B',
         'forest-dark': '#102D22',
         primary: '#244B3B',
-        sage: '#E7E8DF',
+        sage: '#D7E5D5',
         gold: '#D9B45B',
         white: '#FFFFFF',
         charcoal: '#242820',

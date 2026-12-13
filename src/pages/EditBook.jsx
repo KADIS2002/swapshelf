@@ -10,23 +10,13 @@ import ImagePreview from '../components/common/ImagePreview'
 import { BookOpen, ArrowLeft, Trash2 } from 'lucide-react'
 import { toObject } from '../utils/normalize'
 import { normalizeImageUrl } from '../utils/image'
+import { BOOK_CATEGORIES } from '../constants/categories'
 
 const Toast = useToast
 
 const CONDITIONS = ['New', 'Like New', 'Good', 'Fair', 'Poor']
 const LISTING_TYPES = ['Sell', 'Exchange', 'Sell & Exchange']
 const listingLabel = (value) => String(value).replace(/sell/gi, 'BUY').replace(/exchange/gi, 'EXCHANGE')
-const CATEGORIES = [
-  'Self-help',
-  'Fiction',
-  'Non-fiction',
-  'Business',
-  'Science',
-  'History',
-  'Biography',
-  'Fantasy',
-  'Finance',
-]
 
 const EditBook = () => {
   const { id } = useParams()
@@ -228,7 +218,7 @@ const EditBook = () => {
                 required
               />
               <datalist id="edit-book-categories">
-                {CATEGORIES.map((category) => (
+                {BOOK_CATEGORIES.map((category) => (
                   <option key={category} value={category} />
                 ))}
               </datalist>

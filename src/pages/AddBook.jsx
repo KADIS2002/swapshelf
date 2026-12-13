@@ -9,23 +9,13 @@ import Button from '../components/common/Button'
 import ImagePreview from '../components/common/ImagePreview'
 import { BookOpen, ArrowLeft } from 'lucide-react'
 import { normalizeImageUrl } from '../utils/image'
+import { BOOK_CATEGORIES } from '../constants/categories'
 
 const Toast = useToast
 
 const CONDITIONS = ['New', 'Like New', 'Good', 'Fair', 'Poor']
 const LISTING_TYPES = ['Sell', 'Exchange', 'Sell & Exchange']
 const listingLabel = (value) => String(value).replace(/sell/gi, 'BUY').replace(/exchange/gi, 'EXCHANGE')
-const CATEGORIES = [
-  'Self-help',
-  'Fiction',
-  'Non-fiction',
-  'Business',
-  'Science',
-  'History',
-  'Biography',
-  'Fantasy',
-  'Finance',
-]
 
 const emptyForm = {
   title: '',
@@ -160,7 +150,7 @@ const AddBook = () => {
                 required
               />
               <datalist id="add-book-categories">
-                {CATEGORIES.map((category) => (
+                {BOOK_CATEGORIES.map((category) => (
                   <option key={category} value={category} />
                 ))}
               </datalist>

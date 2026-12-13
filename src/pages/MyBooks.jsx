@@ -147,7 +147,7 @@ const MyBooks = () => {
   if (loading) {
     return (
       <div className="container-page py-12">
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 lg:gap-6">
           {Array.from({ length: 9 }).map((_, i) => (
             <Skeleton key={i} className="w-full h-[420px]" />
           ))}
@@ -234,7 +234,7 @@ const MyBooks = () => {
           actionLabel="Add Your First Book"
         />
       ) : (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 lg:gap-6">
           {books.map((book) => (
             <div key={book.BookID} className="overflow-hidden rounded-[18px] border border-forest/10 bg-white shadow-soft transition duration-300 hover:-translate-y-0.5 hover:shadow-card">
               <BookCover imageURL={book.ImageURL} className="aspect-[3/4] max-h-[380px] w-full object-cover" />

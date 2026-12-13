@@ -10,22 +10,9 @@ import EmptyState from '../components/common/EmptyState'
 import Button from '../components/common/Button'
 import Input from '../components/common/Input'
 import { toList, sameCategory } from '../utils/normalize'
+import { BOOK_CATEGORIES } from '../constants/categories'
 
 const PAGE_SIZE = 12
-
-const CATEGORIES = [
-  'Self-help',
-  'Fiction',
-  'Non-Fiction',
-  'Mystery & Thriller',
-  'Romance',
-  'Business',
-  'Science',
-  'History',
-  'Biography',
-  'Fantasy',
-  'Finance',
-]
 
 const CONDITIONS = ['New', 'Like New', 'Good', 'Fair', 'Poor']
 const LISTING_TYPES = [
@@ -59,6 +46,10 @@ const Books = () => {
   const [minPrice, setMinPrice] = useState('')
   const [maxPrice, setMaxPrice] = useState('')
 
+  // `?type=Exchange` opens Browse Books in an exchange-only view. It matches
+  // both "Exchange" and "Sell & Exchange" listings, but never "Sell" only.
+  const exchangeOnly = String(searchParams.get('type') || '').toLowerCase() === 'exchange'
+
   // Keep the form in sync when the URL changes (e.g. a Home category link or
   // the browser back button).
   useEffect(() => {
@@ -74,7 +65,7 @@ const Books = () => {
   useEffect(() => {
     loadBooks()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appliedQuery, category, condition, listingType, sortBy, minPrice, maxPrice, userToken])
+  }, [appliedQuery, category, condition, listingType, exchangeOnly, sortBy, minPrice, maxPrice, userToken])
 
   const loadBooks = async () => {
     setLoading(true)
@@ -83,6 +74,7 @@ const Books = () => {
     try {
       let list = []
       const term = appliedQuery.trim()
+      const effectiveListingType = exchangeOnly ? 'Exchange' : listingType
 
       if (term) {
         const res = await searchBooks(term, userToken)
@@ -90,7 +82,7 @@ const Books = () => {
       } else {
         const res = await getBooks({
           ...(condition ? { condition } : {}),
-          ...(listingType ? { listingType } : {}),
+          ...(effectiveListingType ? { listingType: effectiveListingType } : {}),
           ...(minPrice !== '' ? { minPrice: Number(minPrice) } : {}),
           ...(maxPrice !== '' ? { maxPrice: Number(maxPrice) } : {}),
           ...(sortBy ? { sortBy } : {}),
@@ -108,7 +100,12 @@ const Books = () => {
           return false
         }
         if (condition && book.Condition !== condition) return false
-        if (
+        if (exchangeOnly) {
+          // Exchange mode keeps "Exchange" and "Sell & Exchange" listings and
+          // drops "Sell"-only books. The API already returns available stock.
+          if (book.Status && book.Status !== 'Available') return false
+          if (!/exchange/i.test(String(book.ListingType || ''))) return false
+        } else if (
           listingType &&
           String(book.ListingType || '').toLowerCase() !==
             listingType.toLowerCase()
@@ -144,6 +141,7 @@ const Books = () => {
     const params = {}
     if (term) params.q = term
     if (category) params.category = category
+    if (exchangeOnly) params.type = 'Exchange'
     setSearchParams(params, { replace: true })
   }
 
@@ -154,6 +152,27 @@ const Books = () => {
     const params = {}
     if (appliedQuery.trim()) params.q = appliedQuery.trim()
     if (value) params.category = value
+    if (exchangeOnly) params.type = 'Exchange'
+    setSearchParams(params, { replace: true })
+  }
+
+  const handleListingTypeChange = (value) => {
+    setListingType(value)
+    setPage(1)
+
+    // Choosing an explicit listing type leaves the exchange-only view.
+    if (exchangeOnly) {
+      const params = {}
+      if (appliedQuery.trim()) params.q = appliedQuery.trim()
+      if (category) params.category = category
+      setSearchParams(params, { replace: true })
+    }
+  }
+
+  const clearExchangeFilter = () => {
+    const params = {}
+    if (appliedQuery.trim()) params.q = appliedQuery.trim()
+    if (category) params.category = category
     setSearchParams(params, { replace: true })
   }
 
@@ -174,6 +193,7 @@ const Books = () => {
     category,
     condition,
     listingType,
+    exchangeOnly ? 'exchange' : '',
     minPrice,
     maxPrice,
     sortBy !== 'newest' ? sortBy : '',
@@ -192,10 +212,12 @@ const Books = () => {
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div>
             <h1 className="page-title">
-              Browse Books
+              {exchangeOnly ? 'Exchangeable Books' : 'Browse Books'}
             </h1>
             <p className="text-charcoal/60 text-sm">
-              Find your next read, or give a book a new home.
+              {exchangeOnly
+                ? 'Discover books available for exchange from readers in the community.'
+                : 'Find your next read, or give a book a new home.'}
             </p>
           </div>
 
@@ -255,7 +277,7 @@ const Books = () => {
                   className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                 >
                   <option value="">All categories</option>
-                  {CATEGORIES.map((option) => (
+                  {BOOK_CATEGORIES.map((option) => (
                     <option key={option} value={option}>
                       {option}
                     </option>
@@ -289,11 +311,10 @@ const Books = () => {
                   Listing type
                 </label>
                 <select
-                  value={listingType}
-                  onChange={(event) => {
-                    setListingType(event.target.value)
-                    setPage(1)
-                  }}
+                  value={exchangeOnly ? 'Exchange' : listingType}
+                  onChange={(event) =>
+                    handleListingTypeChange(event.target.value)
+                  }
                   className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                 >
                   <option value="">Sale or exchange</option>
@@ -373,6 +394,21 @@ const Books = () => {
         </div>
       )}
 
+      {exchangeOnly && (
+        <div className="mb-6 flex items-center gap-2 flex-wrap">
+          <BookOpen className="w-4 h-4 text-forest" />
+          <span className="font-medium text-charcoal">Showing:</span>
+          <span className="text-forest font-medium">Exchangeable books</span>
+          <button
+            type="button"
+            onClick={clearExchangeFilter}
+            className="inline-flex items-center gap-1 text-xs text-charcoal/50 underline hover:text-charcoal"
+          >
+            <X className="w-3 h-3" /> Clear
+          </button>
+        </div>
+      )}
+
       {!loading && !error && books.length > 0 && (
         <p className="text-sm text-charcoal/50 mb-4">
           {books.length} {books.length === 1 ? 'book' : 'books'} found
@@ -401,7 +437,9 @@ const Books = () => {
           message={
             appliedQuery
               ? `Nothing matched “${appliedQuery}”. Try another search or clear filters.`
-              : 'Try adjusting your filters or browse every listing.'
+              : exchangeOnly
+                ? 'No exchangeable books are available right now. Clear the exchange filter or browse every listing.'
+                : 'Try adjusting your filters or browse every listing.'
           }
           action={clearFilters}
           actionLabel="Clear filters"
