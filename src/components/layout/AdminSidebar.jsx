@@ -33,14 +33,14 @@ const AdminSidebar = ({ collapsed, onToggle }) => {
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-40 bg-white border-r border-charcoal/5 shadow-card transition-all duration-300 ${
+      className={`fixed inset-y-0 left-0 z-40 bg-white border-r border-line shadow-card transition-all duration-300 ${
         collapsed ? 'w-16' : 'w-64'
       }`}
     >
-      <div className="flex items-center justify-between h-16 px-3 border-b border-charcoal/5 gap-2">
+      <div className="flex items-center justify-between h-16 px-3 border-b border-line gap-2">
         <Link to="/admin/dashboard" className="flex items-center gap-2 min-w-0">
           <div className="w-8 h-8 bg-forest rounded-lg flex items-center justify-center shrink-0">
-            <BookOpen className="w-4 h-4 text-white" />
+            <BookOpen className="w-4 h-4 text-cream" />
           </div>
           {!collapsed && (
             <span className="font-serif font-bold text-lg text-charcoal truncate">
@@ -77,13 +77,13 @@ const AdminSidebar = ({ collapsed, onToggle }) => {
                 collapsed ? 'justify-center' : ''
               } ${
                 isActive
-                  ? 'bg-forest text-white'
+                  ? 'bg-forest text-cream'
                   : 'text-charcoal/60 hover:bg-sage hover:text-forest'
               }`}
             >
               <Icon
                 className={`w-5 h-5 shrink-0 ${
-                  isActive ? 'text-white' : 'text-charcoal/40'
+                  isActive ? 'text-cream' : 'text-charcoal/40'
                 }`}
               />
               {!collapsed && <span>{item.label}</span>}
@@ -92,7 +92,7 @@ const AdminSidebar = ({ collapsed, onToggle }) => {
         })}
       </nav>
 
-      <div className="absolute bottom-0 left-0 right-0 p-2 border-t border-charcoal/5">
+      <div className="absolute bottom-0 left-0 right-0 p-2 border-t border-line">
         <button
           type="button"
           onClick={handleLogout}

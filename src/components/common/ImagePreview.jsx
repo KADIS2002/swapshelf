@@ -19,7 +19,7 @@ const ImagePreview = ({ url }) => {
       <img
         src={hasError ? IMAGE_PLACEHOLDER : normalized}
         alt="Book cover preview"
-        className="w-16 h-20 object-cover rounded-lg border border-charcoal/10 bg-sage shrink-0"
+        className="w-16 h-20 object-cover rounded-lg border border-line bg-sage shrink-0"
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
       />

@@ -1,7 +1,7 @@
 const ConditionBadge = ({ condition }) => {
   const colorMap = {
-    New: 'bg-forest text-white',
-    'Like New': 'bg-forest/80 text-white',
+    New: 'bg-forest text-cream',
+    'Like New': 'bg-forest/80 text-cream',
     Good: 'bg-sage text-charcoal/80 border border-charcoal/20',
     Fair: 'bg-orange/20 text-orange/90 border border-orange/30',
     Poor: 'bg-charcoal/10 text-charcoal border border-charcoal/20',

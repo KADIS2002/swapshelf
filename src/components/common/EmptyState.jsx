@@ -25,7 +25,7 @@ const EmptyState = ({ type = 'books', title, message, action, actionLabel }) => 
       {action && actionLabel && (
         <button
           onClick={action}
-          className="mt-6 inline-flex items-center gap-2 bg-forest text-white px-6 py-2 rounded-xl font-medium hover:bg-forest/90 transition-colors"
+          className="mt-6 inline-flex items-center gap-2 bg-forest text-cream px-6 py-2 rounded-xl font-medium hover:bg-forest/90 transition-colors"
         >
           {actionLabel}
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

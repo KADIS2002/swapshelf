@@ -152,7 +152,7 @@ const Profile = () => {
         </div>
       )}
       {success && (
-        <div className="mb-6 p-3 rounded-xl bg-forest/10 text-forest/90 text-sm border border-forest/20">
+        <div className="mb-6 p-3 rounded-xl bg-emerald-50 text-emerald-700 text-sm border border-emerald-200">
           {success}
         </div>
       )}
@@ -160,7 +160,7 @@ const Profile = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2">
           <Card>
-            <div className="p-6 border-b border-charcoal/5">
+            <div className="p-6 border-b border-line">
               <h3 className="font-serif font-semibold text-lg text-charcoal">
                 Account Information
               </h3>
@@ -196,7 +196,7 @@ const Profile = () => {
                     onChange={handleChange('district')}
                   />
                 </div>
-                <div className="pt-4 border-t border-charcoal/5">
+                <div className="pt-4 border-t border-line">
                   <h4 className="font-medium text-charcoal mb-4">
                     Change Password
                   </h4>

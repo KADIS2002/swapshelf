@@ -21,11 +21,11 @@ const ExchangeProgress = ({ status, compact = false }) => {
           const active = index === current
           const isLast = index === PROGRESS_STAGES.length - 1
           const tone = failed && active
-            ? 'bg-red-500 text-white border-red-500'
+            ? 'bg-red-500 text-cream border-red-500'
             : done
-              ? 'bg-forest text-white border-forest'
+              ? 'bg-forest text-cream border-forest'
               : active
-                ? 'bg-orange text-charcoal border-orange'
+                ? 'bg-orange text-cream border-orange'
                 : 'bg-white text-charcoal/30 border-charcoal/15'
 
           return (

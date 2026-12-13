@@ -162,7 +162,7 @@ const AddBook = () => {
               <select
                 value={form.condition}
                 onChange={handleChange('condition')}
-                className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                className="w-full rounded-xl border border-line bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
               >
                 {CONDITIONS.map((condition) => (
                   <option key={condition} value={condition}>
@@ -181,7 +181,7 @@ const AddBook = () => {
               <select
                 value={form.listingType}
                 onChange={handleChange('listingType')}
-                className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                className="w-full rounded-xl border border-line bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
               >
                 {LISTING_TYPES.map((type) => (
                   <option key={type} value={type}>

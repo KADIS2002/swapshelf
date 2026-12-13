@@ -83,14 +83,14 @@ const TextArea = ({ label, className = '', ...props }) => (
       </span>
     )}
     <textarea
-      className={`block w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-sm font-sans focus:outline-none focus:ring-2 focus:ring-forest ${className}`}
+      className={`block w-full rounded-xl border border-line bg-cream text-charcoal px-4 py-3 text-sm font-sans focus:outline-none focus:ring-2 focus:ring-forest ${className}`}
       {...props}
     />
   </label>
 )
 
 const DetailCard = ({ title, icon: Icon, children }) => (
-  <div className="rounded-2xl border border-charcoal/10 bg-white p-4">
+  <div className="rounded-2xl border border-line bg-white p-4">
     <p className="inline-flex items-center gap-2 font-semibold text-charcoal mb-3">
       {Icon && <Icon className="w-4 h-4 text-forest" />} {title}
     </p>
@@ -142,7 +142,7 @@ const ShipmentForm = ({ onSubmit, initial, busy, canDispatch }) => {
           <select
             value={form.shipmentLeg}
             onChange={set('shipmentLeg')}
-            className="w-full rounded-xl border border-charcoal/10 bg-cream px-4 py-2.5 text-sm"
+            className="w-full rounded-xl border border-line bg-cream px-4 py-2.5 text-sm"
           >
             {Object.entries(SHIPMENT_LEG_LABELS).map(([value, label]) => (
               <option key={value} value={value} disabled={!canDispatch && value.startsWith('OUTBOUND')}>
@@ -417,7 +417,7 @@ const AdminExchanges = () => {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-forest"
+            className="rounded-xl border border-line bg-cream text-charcoal px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-forest"
           >
             {STATUSES.map((s) => (
               <option key={s} value={s}>
@@ -448,7 +448,7 @@ const AdminExchanges = () => {
                   className={`w-full text-left rounded-2xl border p-4 transition-colors ${
                     selectedId === item.ExchangeID
                       ? 'border-forest bg-sage/30'
-                      : 'border-charcoal/10 bg-white hover:border-forest/25'
+                      : 'border-line bg-white hover:border-forest/25'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -559,7 +559,7 @@ const AdminExchanges = () => {
                     <p className="text-sm text-charcoal/50">No shipments yet.</p>
                   ) : (
                     shipments.map((s) => (
-                      <div key={s.ShipmentID} className="rounded-xl border border-charcoal/10 p-3">
+                      <div key={s.ShipmentID} className="rounded-xl border border-line p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <p className="text-sm font-medium text-charcoal">{SHIPMENT_LEG_LABELS[s.ShipmentLeg] || s.ShipmentLeg}</p>
@@ -571,7 +571,7 @@ const AdminExchanges = () => {
                           <select
                             defaultValue={s.ShipmentStatus || 'Booked'}
                             onChange={(e) => handleShipmentStatus(s.ShipmentID, e.target.value)}
-                            className="rounded-lg border border-charcoal/10 bg-cream px-2 py-1.5 text-xs"
+                            className="rounded-lg border border-line bg-cream px-2 py-1.5 text-xs"
                             disabled={!!busy}
                           >
                             {SHIPMENT_STATUSES.map((st) => (
@@ -590,7 +590,7 @@ const AdminExchanges = () => {
                     ))
                   )}
 
-                  <div className="pt-2 border-t border-charcoal/5">
+                  <div className="pt-2 border-t border-line">
                     <p className="text-sm font-medium text-charcoal mb-2">{editShipment ? `Edit ${editShipment.ShipmentID}` : 'Create shipment'}</p>
                     {editShipment && (
                       <button type="button" className="text-xs text-forest mb-2 hover:underline" onClick={() => setEditShipment(null)}>Cancel edit</button>
@@ -628,18 +628,18 @@ const AdminExchanges = () => {
                     })}
                   </div>
 
-                  <form onSubmit={handleInspection} className="space-y-3 border-t border-charcoal/5 pt-3">
+                  <form onSubmit={handleInspection} className="space-y-3 border-t border-line pt-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="block">
                         <span className="block text-sm font-medium text-charcoal mb-1.5">Book</span>
-                        <select value={inspection.bookId} onChange={(e) => setInspection({ ...inspection, bookId: e.target.value })} className="w-full rounded-xl border border-charcoal/10 bg-cream px-4 py-2.5 text-sm">
+                        <select value={inspection.bookId} onChange={(e) => setInspection({ ...inspection, bookId: e.target.value })} className="w-full rounded-xl border border-line bg-cream px-4 py-2.5 text-sm">
                           <option value={exchange.OfferedBookID}>{exchange.OfferedBookTitle} ({exchange.OfferedBookID})</option>
                           <option value={exchange.WantedBookID}>{exchange.WantedBookTitle} ({exchange.WantedBookID})</option>
                         </select>
                       </label>
                       <label className="block">
                         <span className="block text-sm font-medium text-charcoal mb-1.5">Inspection result</span>
-                        <select value={inspection.result} onChange={(e) => setInspection({ ...inspection, result: e.target.value })} className="w-full rounded-xl border border-charcoal/10 bg-cream px-4 py-2.5 text-sm">
+                        <select value={inspection.result} onChange={(e) => setInspection({ ...inspection, result: e.target.value })} className="w-full rounded-xl border border-line bg-cream px-4 py-2.5 text-sm">
                           {INSPECTION_RESULTS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                         </select>
                       </label>
@@ -663,24 +663,24 @@ const AdminExchanges = () => {
                       <div key={d.DisputeID} className="rounded-xl bg-cream p-3 text-sm">
                         <div className="flex items-center justify-between gap-2">
                           <p className="font-medium text-charcoal">{d.Reason}</p>
-                          <span className="text-xs px-2 py-0.5 rounded-lg bg-white border border-charcoal/10">{statusText(d.Status)}</span>
+                          <span className="text-xs px-2 py-0.5 rounded-lg bg-white border border-line">{statusText(d.Status)}</span>
                         </div>
                         <p className="text-charcoal/60 mt-1">{d.Description || 'No description.'}</p>
                         <p className="text-xs text-charcoal/40 mt-1">{d.DisputeID} • {d.ReportedByUserID}</p>
                       </div>
                     ))}
-                    <form onSubmit={handleDispute} className="space-y-3 border-t border-charcoal/5 pt-3">
+                    <form onSubmit={handleDispute} className="space-y-3 border-t border-line pt-3">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <label className="block">
                           <span className="block text-sm font-medium text-charcoal mb-1.5">Dispute</span>
-                          <select value={disputeAction.disputeId} onChange={(e) => setDisputeAction({ ...disputeAction, disputeId: e.target.value })} className="w-full rounded-xl border border-charcoal/10 bg-cream px-4 py-2.5 text-sm">
+                          <select value={disputeAction.disputeId} onChange={(e) => setDisputeAction({ ...disputeAction, disputeId: e.target.value })} className="w-full rounded-xl border border-line bg-cream px-4 py-2.5 text-sm">
                             <option value="">Select dispute</option>
                             {disputes.map((d) => <option key={d.DisputeID} value={d.DisputeID}>{d.DisputeID} — {d.Reason}</option>)}
                           </select>
                         </label>
                         <label className="block">
                           <span className="block text-sm font-medium text-charcoal mb-1.5">Resolution</span>
-                          <select value={disputeAction.resolution} onChange={(e) => setDisputeAction({ ...disputeAction, resolution: e.target.value })} className="w-full rounded-xl border border-charcoal/10 bg-cream px-4 py-2.5 text-sm">
+                          <select value={disputeAction.resolution} onChange={(e) => setDisputeAction({ ...disputeAction, resolution: e.target.value })} className="w-full rounded-xl border border-line bg-cream px-4 py-2.5 text-sm">
                             {DISPUTE_RESOLUTIONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                           </select>
                         </label>
@@ -710,7 +710,7 @@ const AdminExchanges = () => {
                 ) : (
                   <div className="space-y-2 max-h-56 overflow-y-auto">
                     {audit.map((log) => (
-                      <div key={log.LogID} className="text-xs border-b border-charcoal/5 pb-2 last:border-0">
+                      <div key={log.LogID} className="text-xs border-b border-line pb-2 last:border-0">
                         <p className="font-medium text-charcoal">{statusText(log.Action)} <span className="font-normal text-charcoal/45">• {log.ActorRole} {log.ActorID}</span></p>
                         <p className="text-charcoal/55">{log.PreviousStatus || '—'} → {log.NewStatus || '—'}</p>
                         {log.Details && <p className="text-charcoal/45">{log.Details}</p>}

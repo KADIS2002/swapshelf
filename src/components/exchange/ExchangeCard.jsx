@@ -85,7 +85,7 @@ const ExchangeCard = ({ exchange, onOpen }) => {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-charcoal/5">
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-line">
         <p className="text-xs text-charcoal/55 inline-flex items-center gap-1.5">
           <UserRound className="w-3.5 h-3.5" />
           With {exchange.CounterpartName || 'another reader'}

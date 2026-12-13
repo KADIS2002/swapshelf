@@ -117,8 +117,8 @@ export default function AdminConnections() {
               onClick={() => setFilter(item.id)}
               className={`whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium ${
                 filter === item.id
-                  ? 'bg-forest text-white'
-                  : 'bg-white border border-charcoal/10 text-charcoal/65 hover:text-forest'
+                  ? 'bg-forest text-cream'
+                  : 'bg-white border border-line text-charcoal/65 hover:text-forest'
               }`}
             >
               {item.label}

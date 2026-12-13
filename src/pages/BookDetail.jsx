@@ -94,7 +94,7 @@ const BookDetail = () => {
     if (popup) {
       try {
         popup.document.title = 'Opening WhatsApp…'
-        popup.document.body.innerHTML = '<p style="font-family:sans-serif;padding:24px;color:#2f3b34">Opening WhatsApp…</p>'
+        popup.document.body.innerHTML = '<p style="font-family:sans-serif;padding:24px;color:#2A1F18">Opening WhatsApp…</p>'
       } catch {
         // The about:blank document may be inaccessible in some browsers.
       }
@@ -195,13 +195,13 @@ const BookDetail = () => {
       </Link>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <div className="relative h-[380px] sm:h-[500px] rounded-3xl overflow-hidden shadow-soft border border-charcoal/5">
+        <div className="relative h-[380px] sm:h-[500px] rounded-3xl overflow-hidden shadow-soft border border-line">
           <BookCover
             imageURL={book.ImageURL}
             alt={book.Title}
             className="w-full h-full object-cover"
           />
-          <span className="absolute top-4 left-4 bg-forest text-white text-xs font-medium px-3 py-1.5 rounded-lg shadow-sm">
+          <span className="absolute top-4 left-4 bg-forest text-cream text-xs font-medium px-3 py-1.5 rounded-lg shadow-sm">
             {book.Condition}
           </span>
         </div>
@@ -226,7 +226,7 @@ const BookDetail = () => {
             </div>
             <div className="flex flex-wrap gap-2 mb-4">
               <ConditionBadge condition={book.Condition} />
-              <span className="px-2 py-1 bg-sage text-charcoal/80 text-xs rounded border border-charcoal/10">
+              <span className="px-2 py-1 bg-sage text-charcoal/80 text-xs rounded border border-line">
                 {String(book.ListingType || '').replace(/sell/gi, 'BUY').replace(/exchange/gi, 'EXCHANGE')}
               </span>
             </div>
@@ -272,7 +272,7 @@ const BookDetail = () => {
               <button
                 onClick={handleDelete}
                 disabled={action === 'delete'}
-                className="w-full inline-flex items-center justify-center bg-charcoal text-white px-6 py-3 rounded-xl font-medium hover:bg-charcoal/90 transition-colors text-center disabled:opacity-50 disabled:pointer-events-none"
+                className="w-full inline-flex items-center justify-center bg-charcoal text-cream px-6 py-3 rounded-xl font-medium hover:bg-charcoal/90 transition-colors text-center disabled:opacity-50 disabled:pointer-events-none"
               >
                 <Trash2 className="w-4 h-4 mr-2" />
                 {action === 'delete' ? 'Deleting…' : 'Delete Listing'}

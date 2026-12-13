@@ -144,7 +144,7 @@ const Report = () => {
               <select
                 value={form.reason}
                 onChange={handleChange('reason')}
-                className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                className="w-full rounded-xl border border-line bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                 required
               >
                 <option value="">Select a reason</option>
@@ -164,7 +164,7 @@ const Report = () => {
                 placeholder="Tell us more about the issue..."
                 value={form.description}
                 onChange={handleChange('description')}
-                className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                className="w-full rounded-xl border border-line bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                 rows={4}
               />
             </div>

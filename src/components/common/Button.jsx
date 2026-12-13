@@ -10,11 +10,11 @@ const Button = forwardRef(({ className, variant = 'primary', size = 'md', disabl
   const base = 'inline-flex items-center justify-center rounded-xl font-medium transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none focus:outline-none focus:ring-2 focus:ring-offset-2'
 
   const variants = {
-    primary: 'bg-forest text-white hover:bg-forest/90 focus:ring-forest',
-    secondary: 'bg-orange text-charcoal hover:bg-orange/90 focus:ring-orange',
+    primary: 'bg-primary text-cream hover:bg-primary-hover focus:ring-primary',
+    secondary: 'bg-sage text-primary hover:bg-sage/80 focus:ring-accent/40',
     outline: 'border border-charcoal/20 bg-white text-charcoal hover:bg-charcoal/5 focus:ring-charcoal',
     ghost: 'text-charcoal hover:bg-sage focus:ring-charcoal/10',
-    danger: 'bg-charcoal text-white hover:bg-charcoal/90 focus:ring-charcoal',
+    danger: 'bg-charcoal text-cream hover:bg-charcoal/90 focus:ring-charcoal',
   }
 
   const sizes = {

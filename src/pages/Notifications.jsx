@@ -195,7 +195,7 @@ const Notifications = () => {
             <p className="text-sm text-charcoal/65 mt-0.5">{n.Message}</p>
 
             {(n.BookTitle || n.BookImage) && (
-              <div className="mt-3 flex items-center gap-3 rounded-xl border border-charcoal/10 bg-cream/60 p-2">
+              <div className="mt-3 flex items-center gap-3 rounded-xl border border-line bg-cream/60 p-2">
                 <BookCover
                   imageURL={n.BookImage}
                   alt={n.BookTitle || 'Book'}
@@ -319,8 +319,8 @@ const Notifications = () => {
             onClick={() => setFilter(tab.id)}
             className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
               filter === tab.id
-                ? 'bg-forest text-white'
-                : 'bg-white text-charcoal/60 border border-charcoal/10 hover:text-forest'
+                ? 'bg-forest text-cream'
+                : 'bg-white text-charcoal/60 border border-line hover:text-forest'
             }`}
           >
             {tab.label}

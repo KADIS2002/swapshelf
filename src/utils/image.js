@@ -6,12 +6,12 @@
 
 const PLACEHOLDER_SVG = `
 <svg xmlns="http://www.w3.org/2000/svg" width="400" height="560" viewBox="0 0 400 560">
-  <rect width="400" height="560" fill="#D7E5D5"/>
-  <rect x="70" y="120" width="260" height="320" rx="18" fill="#F8F6F0" stroke="#244B3B" stroke-opacity="0.15" stroke-width="3"/>
-  <path d="M120 190h160M120 235h160M120 280h120" stroke="#244B3B" stroke-opacity="0.25" stroke-width="10" stroke-linecap="round"/>
-  <circle cx="200" cy="360" r="34" fill="#244B3B" fill-opacity="0.08"/>
-  <path d="M200 344v32M184 360h32" stroke="#244B3B" stroke-opacity="0.35" stroke-width="5" stroke-linecap="round"/>
-  <text x="200" y="490" text-anchor="middle" font-family="Inter, sans-serif" font-size="18" fill="#244B3B" fill-opacity="0.5">No cover image</text>
+  <rect width="400" height="560" fill="#E6DBCB"/>
+  <rect x="70" y="120" width="260" height="320" rx="18" fill="#F8F3EA" stroke="#4A2C1A" stroke-opacity="0.15" stroke-width="3"/>
+  <path d="M120 190h160M120 235h160M120 280h120" stroke="#4A2C1A" stroke-opacity="0.25" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="200" cy="360" r="34" fill="#4A2C1A" fill-opacity="0.08"/>
+  <path d="M200 344v32M184 360h32" stroke="#4A2C1A" stroke-opacity="0.35" stroke-width="5" stroke-linecap="round"/>
+  <text x="200" y="490" text-anchor="middle" font-family="Inter, sans-serif" font-size="18" fill="#4A2C1A" fill-opacity="0.5">No cover image</text>
 </svg>
 `
 

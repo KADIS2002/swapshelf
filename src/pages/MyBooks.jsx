@@ -163,7 +163,7 @@ const MyBooks = () => {
           <h2 className="font-serif font-medium tracking-tight text-forest text-3xl">My Listings</h2>
           <p className="text-charcoal/50 text-sm">Manage every book you have uploaded and update reserved deals.</p>
         </div>
-        <Link to="/add-book" className="bg-forest text-white px-6 py-3 rounded-xl font-medium flex items-center gap-2 hover:bg-forest/90 transition-colors">
+        <Link to="/add-book" className="bg-forest text-cream px-6 py-3 rounded-xl font-medium flex items-center gap-2 hover:bg-forest/90 transition-colors">
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
           </svg>
@@ -182,7 +182,7 @@ const MyBooks = () => {
           </p>
           <div className="space-y-3">
             {followUps.map((contact) => (
-              <div key={contact.ConnectionID} className="bg-white rounded-2xl border border-charcoal/10 p-4 flex flex-col sm:flex-row sm:items-center gap-4">
+              <div key={contact.ConnectionID} className="bg-white rounded-2xl border border-line p-4 flex flex-col sm:flex-row sm:items-center gap-4">
                 <BookCover imageURL={contact.BookImage} className="w-16 h-20 rounded-xl object-cover shrink-0" />
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-charcoal">{contact.BookTitle}</p>
@@ -236,7 +236,7 @@ const MyBooks = () => {
       ) : (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 lg:gap-6">
           {books.map((book) => (
-            <div key={book.BookID} className="overflow-hidden rounded-[18px] border border-forest/10 bg-white shadow-soft transition duration-300 hover:-translate-y-0.5 hover:shadow-card">
+            <div key={book.BookID} className="overflow-hidden rounded-[18px] border border-line bg-white shadow-soft transition duration-300 hover:-translate-y-0.5 hover:shadow-card">
               <BookCover imageURL={book.ImageURL} className="aspect-[3/4] max-h-[380px] w-full object-cover" />
               <div className="p-4">
                 <div className="flex justify-between items-start mb-2">
@@ -294,7 +294,7 @@ const MyBooks = () => {
                   {!['Sold', 'Exchanged', 'Reserved'].includes(book.Status) && !book.WaitingForOtherUser && <button
                     onClick={() => handleDelete(book.BookID)}
                     disabled={deletingId === book.BookID}
-                    className="bg-charcoal text-white text-xs py-2 rounded-xl font-medium hover:bg-charcoal/90 transition-colors text-center disabled:opacity-50 disabled:pointer-events-none"
+                    className="bg-charcoal text-cream text-xs py-2 rounded-xl font-medium hover:bg-charcoal/90 transition-colors text-center disabled:opacity-50 disabled:pointer-events-none"
                   >
                     {deletingId === book.BookID ? 'Deleting…' : 'Delete'}
                   </button>}

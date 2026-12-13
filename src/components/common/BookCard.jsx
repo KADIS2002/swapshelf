@@ -31,7 +31,7 @@ const BookCard = ({ book }) => {
         <BookCover imageURL={book.ImageURL} alt={book.Title} className="book-card-cover"/>
       </Link>
       <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-[10px] font-semibold uppercase tracking-[.14em] text-forest shadow-sm backdrop-blur">{book.Condition || 'Pre-loved'}</span>
-      {book.Status && book.Status !== 'Available' && <span className="absolute bottom-3 left-3 rounded-full bg-charcoal/85 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-white">{book.Status}</span>}
+      {book.Status && book.Status !== 'Available' && <span className="absolute bottom-3 left-3 rounded-full bg-charcoal/85 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-cream">{book.Status}</span>}
       <button type="button" onClick={handleWishlist} aria-pressed={saved} aria-label={saved ? `Remove ${book.Title} from wishlist` : `Add ${book.Title} to wishlist`} className={`wishlist-heart absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/70 bg-white/90 shadow-sm backdrop-blur ${saved ? 'is-saved' : ''}`}>
         <Heart className="h-[18px] w-[18px]" fill={saved ? 'currentColor' : 'none'} strokeWidth={1.7}/>
       </button>

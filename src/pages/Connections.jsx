@@ -112,7 +112,7 @@ export default function Connections() {
                 {(item.OfferedBooks || []).map((book) => {
                   const active = selectedBookId === book.BookID
                   const canChoose = isOwner && item.Status === 'CONTACTED' && !item.SelectedOfferedBookID
-                  return <button key={book.BookID} type="button" disabled={!canChoose} onClick={() => setPreferred((state) => ({ ...state, [item.ConnectionID]: book.BookID }))} className={`flex items-center gap-2 rounded-xl border p-2 text-left ${active ? 'border-forest bg-sage' : 'border-charcoal/10 bg-cream/50'} ${canChoose ? 'hover:border-forest/50' : 'cursor-default'}`}>
+                  return <button key={book.BookID} type="button" disabled={!canChoose} onClick={() => setPreferred((state) => ({ ...state, [item.ConnectionID]: book.BookID }))} className={`flex items-center gap-2 rounded-xl border p-2 text-left ${active ? 'border-forest bg-sage' : 'border-line bg-cream/50'} ${canChoose ? 'hover:border-forest/50' : 'cursor-default'}`}>
                     <BookCover imageURL={book.ImageURL} alt={book.Title} className="h-14 w-10 rounded-md bg-sage object-cover"/>
                     <span className="min-w-0"><span className="block truncate text-xs font-semibold text-charcoal">{book.Title}</span><span className="block truncate text-[11px] text-charcoal/55">{book.Author} · {book.Condition}</span>{active && <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-forest"><Check className="h-3 w-3"/>Preferred</span>}</span>
                   </button>

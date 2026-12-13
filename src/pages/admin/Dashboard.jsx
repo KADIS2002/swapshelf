@@ -206,7 +206,7 @@ const AdminDashboard = () => {
           <h3 className="font-serif font-semibold text-lg text-red-800">Buyer reported issues</h3>
           <p className="text-xs text-charcoal/55 mt-1">Open and in-review disputes. Review notes are available in Transactions.</p>
         </div>
-        <div className="divide-y divide-charcoal/5">
+        <div className="divide-y divide-line">
           {data.buyerConfirmations.recentDisputes.map((issue) => <div key={issue.DealID} className="p-5">
             <div className="flex flex-wrap justify-between gap-2"><p className="font-medium text-charcoal">{issue.BookTitle}</p><span className="text-xs text-charcoal/45">{issue.BuyerIssueReportedAt ? new Date(String(issue.BuyerIssueReportedAt).replace(' ', 'T')).toLocaleString() : ''}</span></div>
             <p className="text-xs text-charcoal/55 mt-1">Deal {issue.DealID} · Buyer: {issue.BuyerName}</p>
@@ -216,7 +216,7 @@ const AdminDashboard = () => {
       </Card>}
 
       <Card>
-        <div className="p-6 border-b border-charcoal/5">
+        <div className="p-6 border-b border-line">
           <h3 className="font-serif font-semibold text-lg text-charcoal">
             Quick Actions
           </h3>

@@ -119,7 +119,7 @@ const AddressForm = ({ token, exchangeId, initial, locked, onSaved }) => {
   if (locked) {
     const a = initial || {}
     return (
-      <div className="rounded-2xl border border-charcoal/10 bg-cream/60 p-4">
+      <div className="rounded-2xl border border-line bg-cream/60 p-4">
         <p className="inline-flex items-center gap-1.5 text-sm font-medium text-charcoal">
           <Lock className="w-4 h-4 text-charcoal/50" /> Address locked
         </p>
@@ -147,7 +147,7 @@ const AddressForm = ({ token, exchangeId, initial, locked, onSaved }) => {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="rounded-2xl bg-sage/40 border border-forest/10 p-3 text-xs text-charcoal/65">
+      <div className="rounded-2xl bg-sage/40 border border-line p-3 text-xs text-charcoal/65">
         These details are private. They are used only for the SwapShelf courier
         and are never shown to the other reader, in listings or in chat.
       </div>
@@ -218,7 +218,7 @@ const AddressForm = ({ token, exchangeId, initial, locked, onSaved }) => {
         </div>
       </div>
 
-      <label className="flex items-start gap-2 rounded-xl border border-charcoal/10 p-3 cursor-pointer">
+      <label className="flex items-start gap-2 rounded-xl border border-line p-3 cursor-pointer">
         <input
           type="checkbox"
           checked={form.sameAsPickup}

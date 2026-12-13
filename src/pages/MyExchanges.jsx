@@ -259,7 +259,7 @@ const MyExchanges = () => {
         </Button>
       </div>
 
-      <div className="flex items-start gap-3 rounded-2xl bg-forest/5 border border-forest/10 p-4 mb-6">
+      <div className="flex items-start gap-3 rounded-2xl bg-forest/5 border border-line p-4 mb-6">
         <ShieldCheck className="w-5 h-5 text-forest shrink-0 mt-0.5" />
         <p className="text-xs sm:text-sm text-charcoal/65">
           SwapShelf is the exchange centre. You never meet the other reader or
@@ -280,15 +280,15 @@ const MyExchanges = () => {
             }}
             className={`shrink-0 px-4 py-2 rounded-xl text-sm font-medium transition-colors border ${
               tab === item.id
-                ? 'bg-forest text-white border-forest'
-                : 'bg-white text-charcoal/60 border-charcoal/10 hover:text-forest hover:border-forest/30'
+                ? 'bg-forest text-cream border-forest'
+                : 'bg-white text-charcoal/60 border-line hover:text-forest hover:border-forest/30'
             }`}
           >
             {item.label}
             <span
               className={`ml-2 inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full text-[11px] ${
                 tab === item.id
-                  ? 'bg-white/20 text-white'
+                  ? 'bg-white/20 text-cream'
                   : counts[item.id]
                     ? 'bg-orange/25 text-charcoal'
                     : 'bg-charcoal/5 text-charcoal/40'
@@ -394,7 +394,7 @@ const MyExchanges = () => {
                 <Link
                   to="/add-book"
                   onClick={closeCreate}
-                  className="inline-flex items-center justify-center bg-forest text-white px-5 py-2.5 rounded-xl font-medium"
+                  className="inline-flex items-center justify-center bg-forest text-cream px-5 py-2.5 rounded-xl font-medium"
                 >
                   Add a Book
                 </Link>
@@ -410,7 +410,7 @@ const MyExchanges = () => {
                     onChange={(e) =>
                       setForm({ ...form, offeredBookId: e.target.value })
                     }
-                    className="w-full rounded-xl border border-charcoal/10 bg-cream px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                    className="w-full rounded-xl border border-line bg-cream px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                     required
                   >
                     <option value="">Choose one of your books</option>
@@ -436,7 +436,7 @@ const MyExchanges = () => {
                       onChange={(e) =>
                         setForm({ ...form, wantedBookId: e.target.value })
                       }
-                      className="w-full rounded-xl border border-charcoal/10 bg-cream px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                      className="w-full rounded-xl border border-line bg-cream px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                       required
                     >
                       <option value="">Choose a book to request</option>

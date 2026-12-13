@@ -96,7 +96,7 @@ const AdminReports = () => {
         <select
           value={statusFilter}
           onChange={(event) => setStatusFilter(event.target.value)}
-          className="rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+          className="rounded-xl border border-line bg-cream text-charcoal px-4 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-forest"
         >
           <option value="All">All Status</option>
           {REPORT_STATUSES.map((status) => (
@@ -149,7 +149,7 @@ const AdminReports = () => {
                           event.target.value,
                         )
                       }
-                      className="rounded-xl border border-charcoal/10 bg-cream text-charcoal px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-forest disabled:opacity-50"
+                      className="rounded-xl border border-line bg-cream text-charcoal px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-forest disabled:opacity-50"
                     >
                       {REPORT_STATUSES.map((status) => (
                         <option key={status} value={status}>

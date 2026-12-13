@@ -254,7 +254,7 @@ const Exchange = () => {
               </p>
               <Link
                 to="/add-book"
-                className="inline-flex items-center justify-center bg-forest text-white px-5 py-2.5 rounded-xl font-medium hover:bg-forest/90 transition-colors"
+                className="inline-flex items-center justify-center bg-forest text-cream px-5 py-2.5 rounded-xl font-medium hover:bg-forest/90 transition-colors"
               >
                 Add a Book
               </Link>
@@ -270,7 +270,7 @@ const Exchange = () => {
                   onChange={(event) =>
                     setForm({ ...form, offeredBookId: event.target.value })
                   }
-                  className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                  className="w-full rounded-xl border border-line bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                   required
                 >
                   <option value="">Choose a book</option>

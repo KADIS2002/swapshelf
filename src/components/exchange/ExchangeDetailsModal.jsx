@@ -92,7 +92,7 @@ const formatDate = (value) => {
 }
 
 const Section = ({ icon: Icon, title, children, hint }) => (
-  <section className="border-t border-charcoal/5 pt-5 mt-5 first:border-0 first:mt-0 first:pt-0">
+  <section className="border-t border-line pt-5 mt-5 first:border-0 first:mt-0 first:pt-0">
     <div className="flex items-start justify-between gap-3 mb-3">
       <h4 className="inline-flex items-center gap-2 font-semibold text-charcoal">
         {Icon && <Icon className="w-4 h-4 text-forest" />} {title}
@@ -104,8 +104,8 @@ const Section = ({ icon: Icon, title, children, hint }) => (
 )
 
 const BookDetailsCard = ({ book, prominent = false }) => (
-  <article className={`overflow-hidden rounded-2xl border bg-white ${prominent ? 'border-forest/35 shadow-soft' : 'border-charcoal/10'}`}>
-    <div className={`px-4 py-2.5 text-xs font-semibold uppercase tracking-wide ${prominent ? 'bg-forest text-white' : 'bg-sage/60 text-forest'}`}>
+  <article className={`overflow-hidden rounded-2xl border bg-white ${prominent ? 'border-forest/35 shadow-soft' : 'border-line'}`}>
+    <div className={`px-4 py-2.5 text-xs font-semibold uppercase tracking-wide ${prominent ? 'bg-forest text-cream' : 'bg-sage/60 text-forest'}`}>
       {book.label}
     </div>
     <div className="p-4">
@@ -142,7 +142,7 @@ const ShipmentRow = ({ shipment, title }) => {
   }
 
   return (
-    <div className="rounded-2xl border border-charcoal/10 p-3.5 bg-white">
+    <div className="rounded-2xl border border-line p-3.5 bg-white">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-forest">
           {title}
@@ -404,7 +404,7 @@ const ExchangeDetailsModal = ({ exchange, onClose, onUpdated }) => {
       }}
     >
       <div className="bg-white rounded-3xl shadow-card w-full max-w-3xl max-h-[92vh] overflow-y-auto">
-        <div className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-charcoal/5 px-5 sm:px-7 py-4 flex items-start justify-between gap-3">
+        <div className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-line px-5 sm:px-7 py-4 flex items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-serif font-bold text-xl text-charcoal">
@@ -663,7 +663,7 @@ const ExchangeDetailsModal = ({ exchange, onClose, onUpdated }) => {
                           onChange={(e) =>
                             setProblem({ ...problem, reason: e.target.value })
                           }
-                          className="w-full rounded-xl border border-charcoal/10 bg-cream px-4 py-2.5 text-sm"
+                          className="w-full rounded-xl border border-line bg-cream px-4 py-2.5 text-sm"
                           required
                         >
                           <option value="">Choose a problem type</option>
@@ -684,7 +684,7 @@ const ExchangeDetailsModal = ({ exchange, onClose, onUpdated }) => {
                           rows={3}
                           maxLength={1000}
                           placeholder="Describe what happened…"
-                          className="w-full rounded-xl border border-charcoal/10 bg-cream px-4 py-2.5 text-sm"
+                          className="w-full rounded-xl border border-line bg-cream px-4 py-2.5 text-sm"
                         />
                         <div className="flex gap-2">
                           <Button

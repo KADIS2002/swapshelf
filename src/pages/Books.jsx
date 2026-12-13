@@ -223,7 +223,7 @@ const Books = () => {
 
           <Link
             to="/add-book"
-            className="self-start lg:self-auto bg-forest text-white px-6 py-3 rounded-xl font-medium flex items-center gap-2 hover:bg-forest/90 transition-colors"
+            className="self-start lg:self-auto bg-forest text-cream px-6 py-3 rounded-xl font-medium flex items-center gap-2 hover:bg-forest/90 transition-colors"
           >
             <Plus className="w-4 h-4" /> Add Book
           </Link>
@@ -238,7 +238,7 @@ const Books = () => {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search books, authors, categories..."
-                className="w-full rounded-xl border border-charcoal/10 bg-white text-charcoal pl-9 pr-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                className="w-full rounded-xl border border-line bg-white text-charcoal pl-9 pr-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                 aria-label="Search books"
               />
             </div>
@@ -255,7 +255,7 @@ const Books = () => {
             <Filter className="w-4 h-4 mr-2" />
             Filters
             {activeFilterCount > 0 && (
-              <span className="ml-2 bg-forest text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
+              <span className="ml-2 bg-forest text-cream text-xs rounded-full w-5 h-5 flex items-center justify-center">
                 {activeFilterCount}
               </span>
             )}
@@ -263,7 +263,7 @@ const Books = () => {
         </div>
 
         {showFilters && (
-          <div className="bg-white rounded-2xl border border-charcoal/5 shadow-soft p-5">
+          <div className="bg-white rounded-2xl border border-line shadow-soft p-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
                 <label className="block text-sm font-medium text-charcoal mb-1.5">
@@ -274,7 +274,7 @@ const Books = () => {
                   onChange={(event) =>
                     handleCategoryChange(event.target.value)
                   }
-                  className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                  className="w-full rounded-xl border border-line bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                 >
                   <option value="">All categories</option>
                   {BOOK_CATEGORIES.map((option) => (
@@ -295,7 +295,7 @@ const Books = () => {
                     setCondition(event.target.value)
                     setPage(1)
                   }}
-                  className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                  className="w-full rounded-xl border border-line bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                 >
                   <option value="">Any condition</option>
                   {CONDITIONS.map((option) => (
@@ -315,7 +315,7 @@ const Books = () => {
                   onChange={(event) =>
                     handleListingTypeChange(event.target.value)
                   }
-                  className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                  className="w-full rounded-xl border border-line bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                 >
                   <option value="">Sale or exchange</option>
                   {LISTING_TYPES.map((option) => (
@@ -333,7 +333,7 @@ const Books = () => {
                 <select
                   value={sortBy}
                   onChange={(event) => setSortBy(event.target.value)}
-                  className="w-full rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                  className="w-full rounded-xl border border-line bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                 >
                   {SORTS.map((option) => (
                     <option key={option.value} value={option.value}>

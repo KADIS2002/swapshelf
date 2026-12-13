@@ -117,7 +117,7 @@ export default function AdminTransactions() {
             <thead className="bg-sage/40 text-[11px] uppercase tracking-wide text-charcoal/55">
               <tr>{['Deal ID', 'Book ID', 'Book Title', 'Owner Name', 'Interested User Name', 'Transaction Type', 'Reservation Date', 'Completion Date', 'Deal Status', 'Actions'].map((heading) => <th key={heading} className="px-3 py-3 font-semibold">{heading}</th>)}</tr>
             </thead>
-            <tbody className="divide-y divide-charcoal/5">
+            <tbody className="divide-y divide-line">
               {visible.map((item) => <tr key={item.DealID} className={item.Overdue ? 'bg-red-50/40' : ''}>
                 <td className="px-3 py-3 font-medium text-charcoal whitespace-nowrap">{item.DealID}</td>
                 <td className="px-3 py-3 text-charcoal/70 whitespace-nowrap">{item.BookID}</td>

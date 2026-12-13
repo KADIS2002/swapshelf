@@ -72,7 +72,7 @@ const AdminExchangeCentre = () => {
       </div>
 
       <Card className="p-6 max-w-2xl">
-        <div className="rounded-2xl bg-sage/40 border border-forest/10 p-4 text-sm text-charcoal/65 mb-6">
+        <div className="rounded-2xl bg-sage/40 border border-line p-4 text-sm text-charcoal/65 mb-6">
           These details are stored in Apps Script Script Properties (not
           hardcoded). Users see them on their exchange details so they know
           where couriers are taking their books. Users still never arrange
@@ -102,7 +102,7 @@ const AdminExchangeCentre = () => {
                   setForm({ ...form, centreAddress: e.target.value })
                 }
                 rows={3}
-                className="w-full rounded-xl border border-charcoal/10 bg-cream px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+                className="w-full rounded-xl border border-line bg-cream px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest"
                 placeholder="Full postal address"
               />
             </div>

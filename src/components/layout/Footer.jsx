@@ -3,12 +3,12 @@ import { Link } from 'react-router-dom'
 
 const adminEmail = import.meta.env.VITE_ADMIN_EMAIL?.trim()
 
-const Footer = () => <footer className="mt-auto border-t border-charcoal/10 bg-[rgba(255,255,255,0.85)] backdrop-blur-[12px]">
+const Footer = () => <footer className="mt-auto border-t border-line bg-[rgba(255,252,246,0.92)] backdrop-blur-[12px]">
   <div className="container-page">
     <div className="grid gap-10 py-12 sm:grid-cols-2 sm:py-14 lg:grid-cols-[1.5fr_1fr_auto] lg:items-start lg:gap-16">
       <div>
         <Link to="/" className="inline-flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-white shadow-sm"><BookOpen size={20}/></span>
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-cream shadow-sm"><BookOpen size={20}/></span>
           <span className="font-serif text-2xl font-bold tracking-tight text-charcoal">SwapShelf</span>
         </Link>
         <p className="mt-4 font-serif text-lg italic text-primary">Give Books a Second Chapter.</p>
@@ -35,7 +35,7 @@ const Footer = () => <footer className="mt-auto border-t border-charcoal/10 bg-[
       </div>
     </div>
 
-    <div className="flex flex-col gap-2 border-t border-charcoal/10 py-5 text-xs text-charcoal/50 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2 border-t border-line py-5 text-xs text-charcoal/50 sm:flex-row sm:items-center sm:justify-between">
       <span>© {new Date().getFullYear()} SwapShelf. Stories find new homes.</span>
       <Link to="/admin/login" className="footer-link">Admin</Link>
     </div>

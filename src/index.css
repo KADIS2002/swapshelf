@@ -2,6 +2,20 @@
 @tailwind components;
 @tailwind utilities;
 
+/* SwapShelf warm brown palette — the single source of truth for site colours. */
+:root {
+  --primary: 74 44 26; /* #4A2C1A */
+  --primary-hover: 43 24 12; /* #2B180C */
+  --accent: 138 90 46; /* #8A5A2E */
+  --gold: 233 197 138; /* #E9C58A */
+  --page: 248 243 234; /* #F8F3EA */
+  --surface: 255 252 246; /* #FFFCF6 */
+  --text: 42 31 24; /* #2A1F18 */
+  --text-secondary: 107 93 82; /* #6B5D52 */
+  --border: 230 219 203; /* #E6DBCB */
+  --tint: 242 232 218; /* warm sage replacement */
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
@@ -15,8 +29,8 @@
 }
 
 ::selection {
-  background-color: #244B3B;
-  color: #FFFFFF;
+  background-color: rgb(var(--primary));
+  color: rgb(var(--page));
 }
 
 @layer components {
@@ -25,7 +39,7 @@
     transition: color .2s ease, transform .2s ease;
   }
   .footer-link:hover {
-    color: #244B3B;
+    color: rgb(var(--primary));
     transform: translateX(2px);
   }
   .footer-social {
@@ -34,15 +48,15 @@
     height: 40px;
     align-items: center;
     justify-content: center;
-    border: 1px solid rgba(36, 40, 32, .15);
+    border: 1px solid rgb(var(--text) / .15);
     border-radius: 9999px;
-    color: rgba(36, 40, 32, .7);
+    color: rgb(var(--text) / .7);
     transition: color .2s ease, background-color .2s ease, border-color .2s ease, transform .2s ease;
   }
   .footer-social:hover {
-    color: #244B3B;
-    background: #F8F6F0;
-    border-color: rgba(36, 75, 59, .4);
+    color: rgb(var(--primary));
+    background: rgb(var(--page));
+    border-color: rgb(var(--primary) / .4);
     transform: translateY(-2px);
   }
   .container-page {
@@ -55,22 +69,22 @@
     @apply mt-2 font-serif text-3xl font-medium tracking-tight text-forest sm:text-4xl;
   }
   .editorial-card {
-    @apply rounded-3xl border border-forest/10 bg-white shadow-soft;
+    @apply rounded-3xl border border-line bg-white shadow-soft;
   }
   .book-card {
-    @apply overflow-hidden rounded-[1.25rem] border border-forest/10 bg-white shadow-soft transition-shadow duration-300 hover:shadow-card;
+    @apply overflow-hidden rounded-[1.25rem] border border-line bg-white shadow-soft transition-shadow duration-300 hover:shadow-card;
   }
   .book-card-cover {
     @apply aspect-[3/4] w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04];
   }
   .book-action {
-    @apply inline-flex min-w-0 items-center justify-center rounded-lg px-2 py-2 text-xs font-semibold transition duration-200 focus:outline-none focus:ring-2 focus:ring-gold focus:ring-offset-1 sm:px-3;
+    @apply inline-flex min-w-0 items-center justify-center rounded-lg px-2 py-2 text-xs font-semibold transition duration-200 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:ring-offset-1 sm:px-3;
   }
   .book-action-buy {
-    @apply bg-forest text-white hover:bg-primary;
+    @apply bg-forest text-cream hover:bg-primary-hover;
   }
   .book-action-exchange {
-    @apply border border-gold/60 bg-gold/15 text-forest hover:bg-gold/30;
+    @apply border border-accent/50 bg-cream text-forest hover:bg-sage;
   }
   .shelf-track {
     scrollbar-width: none;
@@ -83,22 +97,22 @@
     scroll-snap-align: start;
   }
   .listing-pill {
-    @apply inline-flex flex-1 items-center justify-center rounded-full border border-forest/10 bg-sage/70 px-2 py-1.5 text-[10px] font-semibold tracking-[.12em] text-forest;
+    @apply inline-flex flex-1 items-center justify-center rounded-full border border-line bg-sage/70 px-2 py-1.5 text-[10px] font-semibold tracking-[.12em] text-forest;
   }
   .listing-pill-gold {
-    @apply border-gold/40 bg-gold/15 text-forest;
+    @apply border-accent/40 bg-cream text-forest;
   }
   .listing-pill-muted {
-    @apply border-charcoal/10 bg-charcoal/5 text-ink-muted;
+    @apply border-line bg-charcoal/5 text-ink-muted;
   }
   .btn-gold {
-    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-gold px-6 py-3 text-sm font-semibold text-forest transition duration-300 hover:-translate-y-0.5 hover:bg-[#e5c675] hover:shadow-card focus:outline-none focus:ring-2 focus:ring-gold focus:ring-offset-2;
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-cream transition duration-300 hover:-translate-y-0.5 hover:bg-primary-hover hover:shadow-card focus:outline-none focus:ring-2 focus:ring-primary/40 focus:ring-offset-2;
   }
   .wishlist-heart {
-    @apply text-forest transition duration-200 hover:scale-110 hover:text-primary focus:outline-none focus:ring-2 focus:ring-gold;
+    @apply text-forest transition duration-200 hover:scale-110 hover:text-accent focus:outline-none focus:ring-2 focus:ring-primary/40;
   }
   .wishlist-heart.is-saved {
-    @apply text-[#b89135];
+    @apply text-accent;
     animation: heart-pop .28s ease-out;
   }
 }

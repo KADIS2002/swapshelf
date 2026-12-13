@@ -59,15 +59,15 @@ const NotificationBell = () => {
       >
         <Bell className="w-5 h-5" />
         {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-orange text-charcoal text-[10px] font-bold flex items-center justify-center">
+          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-orange text-cream text-[10px] font-bold flex items-center justify-center">
             {unread > 99 ? '99+' : unread}
           </span>
         )}
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] bg-white rounded-2xl shadow-card border border-charcoal/10 overflow-hidden z-[80]">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-charcoal/5">
+        <div className="absolute right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] bg-white rounded-2xl shadow-card border border-line overflow-hidden z-[80]">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-line">
             <p className="font-serif font-semibold text-charcoal">
               Notifications
             </p>
@@ -96,7 +96,7 @@ const NotificationBell = () => {
                     setOpen(false)
                     if (!n.IsRead) markRead(n.NotificationID)
                   }}
-                  className={`block px-4 py-3 border-b border-charcoal/5 last:border-0 hover:bg-cream transition-colors ${
+                  className={`block px-4 py-3 border-b border-line last:border-0 hover:bg-cream transition-colors ${
                     n.IsRead ? '' : 'bg-sage/30'
                   }`}
                 >
@@ -128,7 +128,7 @@ const NotificationBell = () => {
           <Link
             to="/notifications"
             onClick={() => setOpen(false)}
-            className="block px-4 py-3 text-center text-sm font-medium text-forest hover:bg-cream border-t border-charcoal/5"
+            className="block px-4 py-3 text-center text-sm font-medium text-forest hover:bg-cream border-t border-line"
           >
             View all notifications
           </Link>

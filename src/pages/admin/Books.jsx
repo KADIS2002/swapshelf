@@ -144,7 +144,7 @@ const AdminBooks = () => {
           <select
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
-            className="rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+            className="rounded-xl border border-line bg-cream text-charcoal px-4 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-forest"
           >
             {STATUSES.map((status) => (
               <option key={status} value={status}>
@@ -158,7 +158,7 @@ const AdminBooks = () => {
               placeholder="Search books or sellers..."
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              className="w-full sm:w-72 rounded-xl border border-charcoal/10 bg-cream text-charcoal px-4 py-2.5 pl-10 text-base focus:outline-none focus:ring-2 focus:ring-forest"
+              className="w-full sm:w-72 rounded-xl border border-line bg-cream text-charcoal px-4 py-2.5 pl-10 text-base focus:outline-none focus:ring-2 focus:ring-forest"
             />
           </div>
         </div>
@@ -221,7 +221,7 @@ const AdminBooks = () => {
                             loading={busy}
                             disabled={busy}
                             onClick={() => handleAction(book.BookID, 'approve')}
-                            className="text-forest border-forest hover:bg-forest hover:text-white"
+                            className="text-forest border-forest hover:bg-forest hover:text-cream"
                           >
                             Approve
                           </Button>
@@ -230,7 +230,7 @@ const AdminBooks = () => {
                             size="sm"
                             disabled={busy}
                             onClick={() => handleAction(book.BookID, 'reject')}
-                            className="text-charcoal border-charcoal/20 hover:bg-charcoal hover:text-white"
+                            className="text-charcoal border-charcoal/20 hover:bg-charcoal hover:text-cream"
                           >
                             Reject
                           </Button>
