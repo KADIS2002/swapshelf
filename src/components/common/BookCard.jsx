@@ -28,7 +28,7 @@ const BookCard = ({ book, priority = false }) => {
 
   return <motion.article whileHover={{ y: -4 }} transition={{ duration: 0.22 }} className="book-card group flex h-full flex-col rounded-[18px]">
     <div className="relative overflow-hidden rounded-t-[18px] bg-cream">
-      <Link to={`/books/${book.BookID}`} aria-label={`View ${book.Title}`} className="block">
+      <Link to={`/books/${book.BookID}`} state={{ book }} aria-label={`View ${book.Title}`} className="block">
         <BookCover imageURL={book.ImageURL} alt={book.Title} className="book-card-cover" priority={priority} sizes="(max-width: 640px) 45vw, (max-width: 1024px) 30vw, 240px" />
       </Link>
       <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-[10px] font-semibold uppercase tracking-[.14em] text-forest shadow-sm backdrop-blur">{book.Condition || 'Pre-loved'}</span>
@@ -38,7 +38,7 @@ const BookCard = ({ book, priority = false }) => {
       </button>
     </div>
     <div className="flex min-h-[172px] flex-1 flex-col p-3.5 sm:p-4">
-      <Link to={`/books/${book.BookID}`} className="group/title">
+      <Link to={`/books/${book.BookID}`} state={{ book }} className="group/title">
         <h3 className="line-clamp-2 font-serif text-[17px] font-semibold leading-snug text-forest transition-colors group-hover/title:text-primary sm:text-lg">{book.Title}</h3>
         <p className="mt-1 truncate text-sm text-ink-muted">by {book.Author}</p>
       </Link>
@@ -47,8 +47,8 @@ const BookCard = ({ book, priority = false }) => {
         {book.SellerDistrict && <span className="flex min-w-0 items-center gap-1 truncate text-xs text-ink-muted"><MapPin className="h-3.5 w-3.5 shrink-0"/>{book.SellerDistrict}</span>}
       </div>
       <div className="mt-auto flex gap-2 pt-3">
-        {isSell && <Link to={`/books/${book.BookID}`} className={`book-action book-action-buy ${isExchange ? 'flex-1' : 'w-full'}`}>Buy</Link>}
-        {isExchange && <Link to={`/books/${book.BookID}`} className={`book-action book-action-exchange ${isSell ? 'flex-1' : 'w-full'}`}>Exchange</Link>}
+        {isSell && <Link to={`/books/${book.BookID}`} state={{ book }} className={`book-action book-action-buy ${isExchange ? 'flex-1' : 'w-full'}`}>Buy</Link>}
+        {isExchange && <Link to={`/books/${book.BookID}`} state={{ book }} className={`book-action book-action-exchange ${isSell ? 'flex-1' : 'w-full'}`}>Exchange</Link>}
         {!available && <span className="listing-pill listing-pill-muted">Unavailable</span>}
       </div>
     </div>

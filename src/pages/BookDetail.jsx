@@ -98,8 +98,10 @@ const BookDetail = () => {
   const location = useLocation()
   const { userToken, user } = useAuth()
   const { isSaved, isPending, toggle } = useWishlist()
-  const [book, setBook] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const routeBook = location.state?.book
+  const initialBook = routeBook && String(routeBook.BookID) === String(id) ? routeBook : null
+  const [book, setBook] = useState(initialBook)
+  const [loading, setLoading] = useState(!initialBook)
   const [action, setAction] = useState(null)
   const [actionError, setActionError] = useState('')
   const [error, setError] = useState('')
@@ -109,30 +111,37 @@ const BookDetail = () => {
 
   useEffect(() => {
     let active = true
+    const routeBook = location.state?.book
+    const preview = routeBook && String(routeBook.BookID) === String(id) ? routeBook : null
     const loadBook = async () => {
-      setLoading(true)
+      setLoading(!preview)
       setError('')
-      setBook(null)
+      setBook(preview)
       try {
-        const data = await getBookById(id, userToken)
+        // Always refresh status/visibility from the backend; the route book is
+        // only an instant preview and is never trusted for transaction state.
+        const data = await getBookById(id, userToken, { skipCache: true })
         const found = extractBook(data)
         if (!active) return
         if (!found) {
+          setBook(null)
           setError('Book not found or no longer available.')
         } else {
           setBook(found)
         }
       } catch (err) {
         if (!active) return
-        setBook(null)
-        setError(err.message || 'Failed to load book')
+        if (!preview) {
+          setBook(null)
+          setError(err.message || 'Failed to load book')
+        }
       } finally {
         if (active) setLoading(false)
       }
     }
     loadBook()
     return () => { active = false }
-  }, [id, userToken])
+  }, [id, userToken, location.state])
 
   useEffect(() => {
     if (!book?.BookID) {
@@ -226,7 +235,7 @@ const BookDetail = () => {
   const wishlistSaved = book?.BookID ? isSaved(book.BookID) : false
   const wishlistPending = book?.BookID ? isPending(book.BookID) : false
 
-  if (loading) {
+  if (loading || (book && String(book.BookID) !== String(id))) {
     return (
       <div className="container-page py-10 sm:py-12">
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-14">
@@ -289,7 +298,7 @@ const BookDetail = () => {
         <div className="relative">
           <div className="relative overflow-hidden rounded-3xl border border-line bg-sage/40 shadow-card">
             <div className="aspect-[4/5] max-h-[680px]">
-              <BookCover imageURL={book.ImageURL} alt={book.Title || 'Book cover'} className="h-full w-full object-cover" priority imageWidth={1000} sizes="(max-width: 1024px) 100vw, 50vw" />
+              <BookCover imageURL={book.ImageURL} placeholderImageURL={location.state?.book?.ImageURL} alt={book.Title || 'Book cover'} className="h-full w-full object-cover" priority imageWidth={1000} sizes="(max-width: 1024px) 100vw, 50vw" />
             </div>
             <span className="absolute left-4 top-4 inline-flex items-center rounded-full border border-white/50 bg-surface/95 px-3.5 py-1.5 text-[11px] font-semibold tracking-wide text-forest shadow-soft backdrop-blur-sm">
               {book.Condition || 'Condition'}

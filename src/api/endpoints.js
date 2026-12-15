@@ -100,8 +100,8 @@ export const adminLogin = (payload) =>
 export const getBooks = (params = {}, requestOptions = {}) =>
   call('getBooks', params, requestOptions)
 
-export const getBookById = (bookId, token) =>
-  call('getBookById', { bookId, ...(token ? { token } : {}) })
+export const getBookById = (bookId, token, requestOptions = {}) =>
+  call('getBookById', { bookId, ...(token ? { token } : {}) }, requestOptions)
 
 export const searchBooks = (query, token) =>
   call('searchBooks', { query, ...(token ? { token } : {}) })

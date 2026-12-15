@@ -476,7 +476,7 @@ const Books = () => {
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 min-[1280px]:grid-cols-5">
           {visibleBooks.map((book, index) => (
-            <BookCard key={book.BookID} book={book} priority={index < 2} />
+            <BookCard key={book.BookID} book={book} priority={index < 5} />
           ))}
         </div>
       )}
