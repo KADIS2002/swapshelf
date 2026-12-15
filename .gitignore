@@ -33,3 +33,7 @@ pnpm-debug.log*
 .clasp.json
 .clasprc.json
 .claspignore.local
+
+# Pulled clasp copies of the same server files are never committed:
+# backend/*.gs is canonical (see scriptExtensions in .clasp.json).
+backend/*.js

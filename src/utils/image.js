@@ -70,6 +70,72 @@ export function normalizeImageUrl(raw) {
   return url
 }
 
+function isCloudinaryTransformation(part) {
+  return /^(?:a|ac|af|ar|b|bo|c|co|d|dpr|e|f|fl|g|h|if|ki|l|o|q|r|so|t|u|vc|w|x|y|z)_[A-Za-z0-9.$:-]+(?:,(?:a|ac|af|ar|b|bo|c|co|d|dpr|e|f|fl|g|h|if|ki|l|o|q|r|so|t|u|vc|w|x|y|z)_[A-Za-z0-9.$:-]+)*$/.test(part)
+}
+
+function cloudinaryImageAtWidth(url, width) {
+  const marker = '/image/upload/'
+  const markerIndex = url.indexOf(marker)
+  if (markerIndex < 0 || !/^https:\/\/res\.cloudinary\.com\/[^/]+\//i.test(url)) return ''
+  // Signed delivery URLs cannot safely be transformed without regenerating
+  // their signature, so leave those URLs exactly as stored.
+  if (/\/s--[^/]+--\//i.test(url) || /[?#]/.test(url)) return ''
+
+  const prefix = url.slice(0, markerIndex + marker.length)
+  const parts = url.slice(markerIndex + marker.length).split('/')
+  let insertAt = 0
+  while (insertAt < parts.length && isCloudinaryTransformation(parts[insertAt])) insertAt += 1
+
+  // Keep existing transforms first, then resize, then let Cloudinary choose
+  // the final format and quality for the requesting browser.
+  const transforms = parts.slice(0, insertAt)
+    .map((part) => part.split(',').filter((token) => token !== 'f_auto' && !token.startsWith('q_auto')).join(','))
+    .filter(Boolean)
+  const resource = parts.slice(insertAt)
+  return prefix + [...transforms, `c_limit,w_${width}`, 'f_auto', 'q_auto', ...resource].join('/')
+}
+
+/**
+ * Drive and Cloudinary can serve resized variants without changing the stored
+ * image URL. Other hosts are returned untouched because we cannot safely
+ * assume they support resizing parameters.
+ */
+export function getResponsiveImageSources(raw, fallbackWidth = 320) {
+  const normalized = normalizeImageUrl(raw)
+  if (!normalized) return { src: '', srcSet: '' }
+
+  if (/^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(normalized)) {
+    const fallback = cloudinaryImageAtWidth(normalized, fallbackWidth)
+    if (!fallback) return { src: normalized, srcSet: '' }
+    const widths = [160, 320, 480, 600, 1000]
+    return {
+      src: fallback,
+      srcSet: widths
+        .map((width) => `${cloudinaryImageAtWidth(normalized, width)} ${width}w`)
+        .join(', '),
+    }
+  }
+
+  let id = null
+  if (/drive\.google\.com/i.test(String(raw || ''))) {
+    id = googleDriveId(String(raw))
+  } else if (/lh3\.googleusercontent\.com/i.test(normalized)) {
+    id = googleDriveId(normalized)
+  }
+
+  if (!id) return { src: normalized, srcSet: '' }
+
+  const widths = [160, 320, 480, 600, 1000]
+  const srcSet = widths
+    .map((width) => `https://lh3.googleusercontent.com/d/${id}=w${width} ${width}w`)
+    .join(', ')
+  return {
+    src: `https://lh3.googleusercontent.com/d/${id}=w${fallbackWidth}`,
+    srcSet,
+  }
+}
+
 export function isProbablyImageUrl(raw) {
   return !!normalizeImageUrl(raw)
 }

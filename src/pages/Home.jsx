@@ -38,6 +38,9 @@ const promos = [
   ['Exchange stories', 'One book you have could be the next book someone loves.', 'Explore exchanges', '/books?type=Exchange', 'https://images.unsplash.com/photo-1524995997946-a1c2e315a42f?auto=format&fit=crop&w=1000&q=85'],
 ]
 
+const promoImageAtWidth = (url, width) =>
+  url.replace(/([?&])w=\d+/, `$1w=${width}`).replace(/([?&])q=\d+/, '$1q=80')
+
 function BookShelf({ title, subtitle, books }) {
   const trackRef = useRef(null)
   if (!books.length) return null
@@ -183,7 +186,17 @@ function Home() {
     <section className="container-page grid gap-4 md:grid-cols-3">
       {promos.map(([title, text, cta, href, image], i) => (
         <article key={title} className="group relative isolate flex min-h-[310px] items-end overflow-hidden rounded-3xl bg-forest p-6 text-cream shadow-soft transition duration-300 hover:-translate-y-0.5 hover:shadow-card md:min-h-[370px] md:p-8">
-          <img src={image} alt="" width="1000" height="700" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover transition duration-700 group-hover:scale-105"/>
+          <img
+            src={promoImageAtWidth(image, 480)}
+            srcSet={[480, 768, 1000].map((width) => `${promoImageAtWidth(image, width)} ${width}w`).join(', ')}
+            sizes="(max-width: 768px) calc(100vw - 3rem), (max-width: 1200px) 33vw, 30vw"
+            alt=""
+            width="1000"
+            height="700"
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0 -z-20 h-full w-full object-cover transition duration-700 group-hover:scale-105"
+          />
           <div className="absolute inset-0 -z-10 bg-gradient-to-t from-forest/95 via-forest/55 to-forest/10"/>
           <div>
             <p className="mb-3 text-xs font-semibold uppercase tracking-[.2em] text-cream/75">{['Pass it on', 'Find a story', 'Read together'][i]}</p>

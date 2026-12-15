@@ -1,24 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
-import { IMAGE_PLACEHOLDER, normalizeImageUrl } from '../../utils/image'
+import { useEffect, useState } from 'react'
+import { getResponsiveImageSources, IMAGE_PLACEHOLDER } from '../../utils/image'
 
-const BookCover = ({ imageURL, className, alt = 'Book cover', loading = 'lazy', priority = false }) => {
-  const src = normalizeImageUrl(imageURL)
+const BookCover = ({ imageURL, className, alt = 'Book cover', loading = 'lazy', priority = false, imageWidth = 320, sizes = '240px' }) => {
+  const { src, srcSet } = getResponsiveImageSources(imageURL, imageWidth)
   const [failed, setFailed] = useState(false)
-  const loadStartedAt = useRef(typeof performance !== 'undefined' ? performance.now() : Date.now())
 
   useEffect(() => {
     setFailed(false)
-    loadStartedAt.current = typeof performance !== 'undefined' ? performance.now() : Date.now()
   }, [src])
-
-  const reportImageLoad = () => {
-    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
-    console.debug('[PERF] Book cover load_ms', Math.round(now - loadStartedAt.current))
-  }
 
   return (
     <img
       src={failed || !src ? IMAGE_PLACEHOLDER : src}
+      srcSet={!failed ? srcSet || undefined : undefined}
+      sizes={srcSet ? sizes : undefined}
       alt={alt}
       className={className}
       width="400"
@@ -28,7 +23,6 @@ const BookCover = ({ imageURL, className, alt = 'Book cover', loading = 'lazy', 
       decoding="async"
       style={{ backgroundColor: '#E6DBCB' }}
       referrerPolicy="no-referrer"
-      onLoad={reportImageLoad}
       onError={() => setFailed(true)}
     />
   )

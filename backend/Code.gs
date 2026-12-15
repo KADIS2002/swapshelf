@@ -20,7 +20,7 @@
 /* ───────────────────────────── CONFIG ───────────────────────────── */
 
 var CONFIG = {
-  VERSION: '3.8.0',
+  VERSION: '3.8.1',
   TOKEN_TTL_SECONDS: 7 * 24 * 60 * 60,
   HASH_ITERATIONS: 500,
   MAX_LOGIN_ATTEMPTS: 5,
@@ -225,6 +225,7 @@ var ROUTES = {
   getAdminConnections: { fn: getAdminConnections, auth: 'admin' },
   adminRestoreListing: { fn: adminRestoreListing, auth: 'admin', write: true },
   adminReviewTransaction: { fn: adminReviewTransaction, auth: 'admin', write: true },
+  migrateBookImageToCloudinary: { fn: migrateBookImageToCloudinary, auth: 'admin', write: true },
 
 };
 
@@ -280,6 +281,24 @@ function route_(params, method) {
 
 function sendResponse(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
+ * Temporary authorization check. Run once from the Apps Script editor and
+ * approve the requested permissions; this makes no Sheets or Drive changes.
+ * Remove this helper after authorization if you no longer need it.
+ */
+function authorizeExternalRequestScope() {
+  var response = UrlFetchApp.fetch('https://www.google.com/robots.txt', {
+    method: 'get',
+    muteHttpExceptions: true
+  });
+  var status = response.getResponseCode();
+  if (status < 200 || status >= 400) {
+    throw new Error('External request authorization check returned HTTP ' + status);
+  }
+  Logger.log('External request authorization check succeeded (HTTP ' + status + ').');
+  return { authorized: true, httpStatus: status };
 }
 
 /* ───────────────────────── SHEET SETUP ───────────────────────── */
@@ -891,6 +910,211 @@ function processImage_(img, bookId) {
   var file = getImageFolder_().createFile(blob);
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   return 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1000';
+}
+
+/** One-book, admin-only image migration. Original URLs are backed up in Script Properties. */
+function migrateBookImageToCloudinary(p) {
+  checkAdmin(p);
+  var bookId = str_(p.bookId, 'BookID', { required: true, max: 100 });
+  var book = getBookOrFail_(bookId);
+  var originalUrl = String(book.ImageURL || '').trim();
+  if (!originalUrl) fail_('This book does not have an image URL to migrate', 400);
+  if (/^https?:\/\/res\.cloudinary\.com\//i.test(originalUrl)) {
+    return { message: 'This book image is already hosted on Cloudinary', data: { bookId: bookId, imageURL: originalUrl, migrated: false } };
+  }
+
+  var props = PropertiesService.getScriptProperties();
+  var safeBookId = bookId.replace(/[^A-Za-z0-9_-]/g, '_');
+  var backupKey = 'CLOUDINARY_IMAGE_BACKUP_' + safeBookId;
+  var existingBackup = null;
+  try { existingBackup = JSON.parse(props.getProperty(backupKey) || 'null'); } catch (e) { existingBackup = null; }
+  if (existingBackup && existingBackup.originalURL === originalUrl && isCloudinaryImageUrl_(existingBackup.cloudinaryURL)) {
+    updateRecord_(SHEET.BOOKS, book._row, { ImageURL: existingBackup.cloudinaryURL });
+    return { message: 'Cloudinary migration completed using the previously uploaded image', data: { bookId: bookId, imageURL: existingBackup.cloudinaryURL, originalURL: originalUrl, migrated: true, reusedUpload: true } };
+  }
+
+  var cloudinary = getCloudinaryConfig_();
+  var source = validateMigrationSourceUrl_(originalUrl);
+  var publicId = 'book_' + safeBookId + '_' + cloudinarySha1Hex_(originalUrl).slice(0, 16);
+  var cloudinaryFolder = 'swapshelf/books';
+  // Cloudinary prepends the folder parameter to public_id in its responses
+  // (fixed folder mode, and dynamic mode where folder acts as a public_id
+  // prefix), so a confirmed asset is identified by the folder-prefixed ID.
+  var expectedPublicId = cloudinaryFolder + '/' + publicId;
+  var asset = findCloudinaryAsset_(cloudinary, expectedPublicId);
+  if (!asset) {
+    var sourceResponse;
+    try {
+      sourceResponse = UrlFetchApp.fetch(source, { followRedirects: true, muteHttpExceptions: true });
+    } catch (downloadError) {
+      fail_('The source image could not be downloaded. The existing ImageURL was left unchanged.', 502);
+    }
+    var sourceCode = sourceResponse.getResponseCode();
+    var sourceBlob = sourceResponse.getBlob();
+    var mimeType = String(sourceBlob.getContentType() || '').toLowerCase();
+    if (sourceCode < 200 || sourceCode >= 300 || mimeType.indexOf('image/') !== 0) {
+      fail_('The source URL did not return an accessible image (HTTP ' + sourceCode + '). The existing ImageURL was left unchanged.', 502);
+    }
+    var imageBytes = sourceBlob.getBytes();
+    if (!imageBytes || !imageBytes.length || imageBytes.length > 10 * 1024 * 1024) {
+      fail_('The source image is empty or exceeds the 10 MB migration limit. The existing ImageURL was left unchanged.', 413);
+    }
+    var uploadParams = {
+      file: sourceBlob,
+      api_key: cloudinary.apiKey,
+      timestamp: String(Math.floor(Date.now() / 1000)),
+      folder: cloudinaryFolder,
+      public_id: publicId,
+      overwrite: 'false'
+    };
+    uploadParams.signature = signCloudinaryParams_(uploadParams, cloudinary.apiSecret);
+    var uploadResponse;
+    try {
+      uploadResponse = UrlFetchApp.fetch('https://api.cloudinary.com/v1_1/' + cloudinary.cloudName + '/image/upload', {
+        method: 'post', payload: uploadParams, muteHttpExceptions: true
+      });
+    } catch (uploadError) {
+      var uploadExceptionDetail = cloudinaryDiagnosticMessage_(uploadError && uploadError.message, cloudinary);
+      Logger.log('Cloudinary upload diagnostic for ' + bookId + ': HTTP status unavailable (transport failure): ' + uploadExceptionDetail);
+      fail_('Cloudinary upload failed before an HTTP response (status unavailable): ' + uploadExceptionDetail + '. The existing ImageURL was left unchanged.', 502);
+    }
+    var uploadCode = uploadResponse.getResponseCode();
+    var parsedUpload = parseCloudinaryResponseWithValidity_(uploadResponse);
+    var uploadBody = parsedUpload.body;
+    var hasSecureUrl = !!(uploadBody && uploadBody.secure_url);
+    var returnedPublicId = uploadBody && uploadBody.public_id ? String(uploadBody.public_id) : '';
+    var publicIdMatches = returnedPublicId === expectedPublicId;
+    if (uploadCode < 200 || uploadCode >= 300 || !parsedUpload.validJson || !hasSecureUrl || !publicIdMatches) {
+      var cloudinaryError = uploadBody && uploadBody.error && uploadBody.error.message
+        ? cloudinaryDiagnosticMessage_(uploadBody.error.message, cloudinary) : '';
+      var failureReason;
+      if (!parsedUpload.validJson) {
+        failureReason = 'response was not valid JSON';
+      } else if (cloudinaryError) {
+        failureReason = cloudinaryError;
+      } else if (!hasSecureUrl) {
+        failureReason = 'response did not include a secure_url';
+      } else {
+        failureReason = 'returned public_id did not match the requested asset'
+          + ' (expected ' + expectedPublicId + ', returned '
+          + (returnedPublicId ? cloudinaryDiagnosticMessage_(returnedPublicId, cloudinary) : 'none') + ')';
+      }
+      Logger.log('Cloudinary upload diagnostic for ' + bookId
+        + ': HTTP ' + uploadCode
+        + ', validJson=' + parsedUpload.validJson
+        + ', secure_url present=' + hasSecureUrl
+        + ', public_id matched=' + publicIdMatches
+        + ', Cloudinary error: ' + (cloudinaryError || 'none'));
+      fail_('Cloudinary upload was not confirmed (HTTP ' + uploadCode + '): '
+        + failureReason
+        + ' [validJson=' + parsedUpload.validJson
+        + ', secure_url present=' + hasSecureUrl
+        + ', public_id matched=' + publicIdMatches + ']'
+        + '. The existing ImageURL was left unchanged.', 502);
+    }
+    asset = uploadBody;
+  }
+
+  var cloudinaryUrl = cloudinaryOptimizedUrl_(asset.secure_url);
+  if (!isCloudinaryImageUrl_(cloudinaryUrl)) fail_('Cloudinary returned an invalid image URL. The existing ImageURL was left unchanged.', 502);
+
+  // Persist a recovery record before writing Sheets. A retry after an interrupted
+  // sheet write can reuse the already-uploaded image rather than upload twice.
+  props.setProperty(backupKey, JSON.stringify({ originalURL: originalUrl, cloudinaryURL: cloudinaryUrl, publicId: expectedPublicId, migratedAt: nowStamp_() }));
+  updateRecord_(SHEET.BOOKS, book._row, { ImageURL: cloudinaryUrl });
+  return { message: 'Book image migrated to Cloudinary', data: { bookId: bookId, imageURL: cloudinaryUrl, originalURL: originalUrl, migrated: true, reusedUpload: !!asset.reused } };
+}
+
+function getCloudinaryConfig_() {
+  var props = PropertiesService.getScriptProperties();
+  var cloudName = String(props.getProperty('CLOUDINARY_CLOUD_NAME') || '').trim();
+  var apiKey = String(props.getProperty('CLOUDINARY_API_KEY') || '').trim();
+  var apiSecret = String(props.getProperty('CLOUDINARY_API_SECRET') || '').trim();
+  if (!cloudName || !apiKey || !apiSecret) fail_('Cloudinary is not configured. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET to Script Properties.', 503);
+  if (!/^[A-Za-z0-9_-]+$/.test(cloudName)) fail_('Cloudinary cloud name in Script Properties is invalid', 503);
+  return { cloudName: cloudName, apiKey: apiKey, apiSecret: apiSecret };
+}
+
+function validateMigrationSourceUrl_(url) {
+  if (!/^https?:\/\//i.test(url)) fail_('The book image must use an HTTP or HTTPS URL', 400);
+  var match = /^https?:\/\/([^/:?#]+)/i.exec(url);
+  var host = match ? match[1].toLowerCase() : '';
+  if (!host || host === 'localhost' || host === '::1' || /\.(local|internal)$/.test(host) || /^(10\.|127\.|0\.|169\.254\.|192\.168\.)/.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host)) {
+    fail_('The source image host is not allowed for migration', 400);
+  }
+  return url;
+}
+
+function findCloudinaryAsset_(config, publicId) {
+  var url = 'https://api.cloudinary.com/v1_1/' + config.cloudName + '/resources/image/upload/' + encodeURIComponent(publicId);
+  var response;
+  try {
+    response = UrlFetchApp.fetch(url, {
+      method: 'get', muteHttpExceptions: true,
+      headers: { Authorization: 'Basic ' + Utilities.base64Encode(config.apiKey + ':' + config.apiSecret) }
+    });
+  } catch (lookupError) {
+    var exceptionDetail = cloudinaryDiagnosticMessage_(lookupError && lookupError.message, config);
+    fail_('Cloudinary asset lookup failed before an HTTP response (status unavailable): ' + exceptionDetail + '. No sheet changes were made.', 502);
+  }
+  var code = response.getResponseCode();
+  if (code === 404) return null;
+  var body = parseCloudinaryResponse_(response);
+  if (code < 200 || code >= 300 || !body.secure_url || body.public_id !== publicId) {
+    var responseDetail = body.error && body.error.message
+      ? cloudinaryDiagnosticMessage_(body.error.message, config)
+      : (code >= 200 && code < 300 ? 'response did not include the expected asset details' : 'response did not include a readable Cloudinary error');
+    fail_('Cloudinary asset lookup failed (HTTP ' + code + '): ' + responseDetail + '. No sheet changes were made.', 502);
+  }
+  body.reused = true;
+  return body;
+}
+
+function cloudinaryDiagnosticMessage_(message, config) {
+  var safe = String(message || 'request failed').replace(/[\r\n\t]+/g, ' ').slice(0, 500);
+  [config && config.apiKey, config && config.apiSecret].forEach(function (credential) {
+    if (!credential) return;
+    var escaped = String(credential).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    safe = safe.replace(new RegExp(escaped, 'g'), '[redacted]');
+  });
+  safe = safe
+    .replace(/https?:\/\/[^/\s:@]+:[^@\s/]+@/gi, 'https://[redacted]@')
+    .replace(/(authorization\s*[:=]\s*(?:basic|bearer)\s+)[A-Za-z0-9+/_=-]+/gi, '$1[redacted]')
+    .replace(/(api[_-]?key|api[_-]?secret|signature|token)\s*[:=]\s*[^&,\s;]+/gi, '$1=[redacted]');
+  return safe || 'request failed';
+}
+
+function parseCloudinaryResponse_(response) {
+  try { return JSON.parse(response.getContentText() || '{}'); } catch (e) { return {}; }
+}
+
+/** Like parseCloudinaryResponse_, but reports whether the body was valid JSON. */
+function parseCloudinaryResponseWithValidity_(response) {
+  var text = '';
+  try { text = response.getContentText() || ''; } catch (e) { text = ''; }
+  try { return { body: JSON.parse(text), validJson: true }; }
+  catch (e) { return { body: {}, validJson: false }; }
+}
+
+function signCloudinaryParams_(params, apiSecret) {
+  var keys = Object.keys(params).filter(function (key) { return key !== 'file' && key !== 'api_key' && key !== 'signature' && params[key] !== '' && params[key] !== null && params[key] !== undefined; }).sort();
+  var canonical = keys.map(function (key) { return key + '=' + params[key]; }).join('&');
+  return cloudinarySha1Hex_(canonical + apiSecret);
+}
+
+function cloudinarySha1Hex_(value) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_1, String(value)).map(function (byte) {
+    var hex = (byte < 0 ? byte + 256 : byte).toString(16);
+    return hex.length === 1 ? '0' + hex : hex;
+  }).join('');
+}
+
+function cloudinaryOptimizedUrl_(secureUrl) {
+  return String(secureUrl || '').replace('/image/upload/', '/image/upload/f_auto,q_auto/');
+}
+
+function isCloudinaryImageUrl_(url) {
+  return /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(String(url || ''));
 }
 
 function getImageFolder_() {

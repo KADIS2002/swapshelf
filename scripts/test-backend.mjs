@@ -157,11 +157,25 @@ function makeSandbox() {
     properties: new Map(),
     cache: new Map(),
     triggers: [],
+    cloudinaryAssets: new Map(),
+    fetchCalls: [],
+    sourceImageResponse: { code: 200, mimeType: 'image/jpeg', bytes: Buffer.from('fake-jpeg') },
+    cloudinaryLookupResponse: null,
+    cloudinaryLookupException: null,
+    cloudinaryUploadResponse: null,
+    cloudinaryUploadException: null,
+    logs: [],
   }
+
+  const response = (code, body = {}, blob = null) => ({
+    getResponseCode: () => code,
+    getContentText: () => typeof body === 'string' ? body : JSON.stringify(body),
+    getBlob: () => blob,
+  })
 
   const sandbox = {
     console: { log() {}, error() {}, warn() {} },
-    Logger: { log() {} },
+    Logger: { log: (...args) => state.logs.push(args.map((a) => String(a)).join(' ')) },
     JSON, Math, Date, String, Number, Boolean, Array, Object, RegExp, Error, parseInt, parseFloat, isFinite, isNaN,
 
     SpreadsheetApp: { getActiveSpreadsheet: () => state.spreadsheet },
@@ -206,17 +220,51 @@ function makeSandbox() {
     },
     DriveApp: {},
     MailApp: {},
-    UrlFetchApp: {},
+    UrlFetchApp: {
+      fetch: (url, options = {}) => {
+        state.fetchCalls.push({ url, options })
+        if (String(url).includes('/resources/image/upload/')) {
+          if (state.cloudinaryLookupException) throw new Error(state.cloudinaryLookupException)
+          if (state.cloudinaryLookupResponse) return response(state.cloudinaryLookupResponse.code, state.cloudinaryLookupResponse.body)
+          const publicId = decodeURIComponent(String(url).split('/').pop())
+          return state.cloudinaryAssets.has(publicId)
+            ? response(200, state.cloudinaryAssets.get(publicId))
+            : response(404, { error: { message: 'Not found' } })
+        }
+        if (String(url).includes('/image/upload') && options.method === 'post') {
+          if (state.cloudinaryUploadException) throw new Error(state.cloudinaryUploadException)
+          const params = options.payload
+          if (!/^[a-f0-9]{40}$/.test(String(params.signature))) return response(401, { error: { message: 'Invalid signature' } })
+          if (state.cloudinaryUploadResponse) return response(state.cloudinaryUploadResponse.code, state.cloudinaryUploadResponse.body)
+          // Real Cloudinary prepends the folder parameter to public_id in the
+          // returned asset, e.g. folder=a/b + public_id=c -> a/b/c.
+          const fullPublicId = `${params.folder}/${params.public_id}`
+          const asset = {
+            public_id: fullPublicId,
+            secure_url: `https://res.cloudinary.com/vw9o7lft/image/upload/v123/${fullPublicId}.jpg`,
+          }
+          state.cloudinaryAssets.set(fullPublicId, asset)
+          return response(200, asset)
+        }
+        const image = state.sourceImageResponse
+        const blob = {
+          getBytes: () => [...image.bytes],
+          getContentType: () => image.mimeType,
+        }
+        return response(image.code, {}, blob)
+      },
+    },
     Utilities: {
-      DigestAlgorithm: { SHA_256: 'SHA_256' },
+      DigestAlgorithm: { SHA_1: 'SHA_1', SHA_256: 'SHA_256' },
       formatDate,
       getUuid: () => crypto.randomUUID(),
+      base64Encode: (data) => toBytes(data).toString('base64'),
       base64EncodeWebSafe: (data) => toBytes(data).toString('base64url'),
       base64DecodeWebSafe: (text) => [...Buffer.from(pad(String(text)), 'base64url')],
       computeHmacSha256Signature: (data, key) =>
         [...crypto.createHmac('sha256', toBytes(key)).update(toBytes(data)).digest()],
-      computeDigest: (_alg, data) =>
-        [...crypto.createHash('sha256').update(toBytes(data)).digest()],
+      computeDigest: (alg, data) =>
+        [...crypto.createHash(alg === 'SHA_1' ? 'sha1' : 'sha256').update(toBytes(data)).digest()],
       newBlob: (data, _mime, name) => {
         const buf = toBytes(data)
         return {
@@ -337,7 +385,234 @@ test('health check reports the new backend version', () => {
   const response = context.doGet({ parameter: {} })
   const body = JSON.parse(response.getContent())
   assertEqual(body.data.version, context.CONFIG.VERSION, 'health version')
-  assertEqual(context.CONFIG.VERSION, '3.8.0', 'VERSION constant')
+  assertEqual(context.CONFIG.VERSION, '3.8.1', 'VERSION constant')
+})
+
+test('[external-request] authorizeExternalRequestScope runs the UrlFetchApp consent check', () => {
+  assertEqual(typeof context.authorizeExternalRequestScope, 'function', 'authorizeExternalRequestScope is not defined in the backend sources')
+  const result = context.authorizeExternalRequestScope()
+  assertEqual(result.authorized, true, 'external request authorization check did not succeed')
+  assertEqual(result.httpStatus, 200, 'external request authorization check status')
+})
+
+test('[manifest] appsscript.json declares the scopes the backend services require', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'backend/appsscript.json'), 'utf8'))
+  const scopes = manifest.oauthScopes || []
+  for (const required of [
+    'https://www.googleapis.com/auth/spreadsheets',
+    'https://www.googleapis.com/auth/drive',
+    'https://www.googleapis.com/auth/script.scriptapp',
+    'https://www.googleapis.com/auth/script.external_request',
+  ]) {
+    assert(scopes.includes(required), `appsscript.json is missing OAuth scope ${required}`)
+  }
+  assertEqual(manifest.timeZone, 'Asia/Kolkata', 'manifest timeZone changed')
+  assertEqual(manifest.webapp.executeAs, 'USER_DEPLOYING', 'manifest webapp executeAs changed')
+  assertEqual(manifest.webapp.access, 'ANYONE_ANONYMOUS', 'manifest webapp access changed')
+})
+
+test('[cloudinary] admin migrates one image, signs upload, and preserves the source URL', () => {
+  const scenario = makeSandbox()
+  const sc = scenario.context
+  sc.initializeSheets()
+  const admin = { UserID: 'U901', Name: 'Image Admin', Email: 'image-admin@example.com', Phone: '9876543213', District: 'Kochi', Role: 'Admin', Status: 'Active', JoinedDate: '2026-01-01', PasswordHash: 'x', Salt: 's' }
+  const member = { UserID: 'U902', Name: 'Regular User', Email: 'image-user@example.com', Phone: '9876543214', District: 'Kochi', Role: 'User', Status: 'Active', JoinedDate: '2026-01-01', PasswordHash: 'x', Salt: 's' }
+  sc.appendRecord_('USERS', admin)
+  sc.appendRecord_('USERS', member)
+  const source = 'https://drive.google.com/thumbnail?id=sourceImage123456789&sz=w1000'
+  sc.appendRecord_('BOOKS', { BookID: 'B901', SellerID: member.UserID, Title: 'Migration Test', Author: 'Test Author', Category: 'Fiction', Condition: 'Good', ImageURL: source, ListingType: 'Sell', Price: 100, Status: 'Available', District: 'Kochi' })
+  scenario.state.properties.set('CLOUDINARY_CLOUD_NAME', 'vw9o7lft')
+  scenario.state.properties.set('CLOUDINARY_API_KEY', 'test-api-key')
+  scenario.state.properties.set('CLOUDINARY_API_SECRET', 'test-api-secret')
+  const adminToken = sc.createToken_(admin)
+  const responseBody = (token) => JSON.parse(sc.doPost({ postData: { contents: JSON.stringify({ action: 'migrateBookImageToCloudinary', token, bookId: 'B901' }) } }).getContent())
+
+  const denied = responseBody(sc.createToken_(member))
+  assertEqual(denied.success, false, 'non-admin migration was accepted')
+  assertEqual(denied.code, 403, 'non-admin migration status')
+  assertEqual(sc.getBookOrFail_('B901').ImageURL, source, 'non-admin changed ImageURL')
+
+  const migrated = responseBody(adminToken)
+  assertEqual(migrated.success, true, 'admin image migration')
+  assertIncludes(migrated.data.imageURL, '/f_auto,q_auto/', 'automatic image delivery transforms missing')
+  assertEqual(sc.getBookOrFail_('B901').ImageURL, migrated.data.imageURL, 'sheet ImageURL was not updated')
+  const backup = JSON.parse(scenario.state.properties.get('CLOUDINARY_IMAGE_BACKUP_B901'))
+  assertEqual(backup.originalURL, source, 'original URL was not backed up')
+  const upload = scenario.state.fetchCalls.find((call) => call.options.method === 'post')
+  assertEqual(upload.options.payload.folder, 'swapshelf/books', 'Cloudinary folder')
+  assertEqual(upload.options.payload.overwrite, 'false', 'Cloudinary overwrite protection')
+  assert(/^[a-f0-9]{40}$/.test(upload.options.payload.signature), 'Cloudinary signature is not SHA-1 hex')
+  const signedPayload = { ...upload.options.payload }
+  delete signedPayload.file
+  delete signedPayload.api_key
+  delete signedPayload.signature
+  const canonical = Object.keys(signedPayload).sort().map((key) => `${key}=${signedPayload[key]}`).join('&')
+  const expectedSignature = crypto.createHash('sha1').update(`${canonical}test-api-secret`).digest('hex')
+  assertEqual(upload.options.payload.signature, expectedSignature, 'Cloudinary signature canonicalization')
+
+  sc.updateRecord_('BOOKS', sc.getBookOrFail_('B901')._row, { ImageURL: source })
+  const second = responseBody(adminToken)
+  assertEqual(second.success, true, 'repeat migration should be safe')
+  assertEqual(scenario.state.fetchCalls.filter((call) => call.options.method === 'post').length, 1, 'retry uploaded a duplicate')
+  assertEqual(sc.getBookOrFail_('B901').ImageURL, migrated.data.imageURL, 'retry did not restore the successful Cloudinary URL')
+})
+
+test('[cloudinary] inaccessible sources never replace the working image URL', () => {
+  const scenario = makeSandbox()
+  const sc = scenario.context
+  sc.initializeSheets()
+  const admin = { UserID: 'U911', Name: 'Image Admin', Email: 'image-admin2@example.com', Phone: '9876543213', District: 'Kochi', Role: 'Admin', Status: 'Active', JoinedDate: '2026-01-01', PasswordHash: 'x', Salt: 's' }
+  sc.appendRecord_('USERS', admin)
+  const source = 'https://drive.google.com/thumbnail?id=unavailable123456789&sz=w1000'
+  sc.appendRecord_('BOOKS', { BookID: 'B911', SellerID: 'U911', Title: 'Unavailable Image', Author: 'Test Author', Category: 'Fiction', Condition: 'Good', ImageURL: source, ListingType: 'Sell', Price: 100, Status: 'Available', District: 'Kochi' })
+  scenario.state.properties.set('CLOUDINARY_CLOUD_NAME', 'vw9o7lft')
+  scenario.state.properties.set('CLOUDINARY_API_KEY', 'test-api-key')
+  scenario.state.properties.set('CLOUDINARY_API_SECRET', 'test-api-secret')
+  scenario.state.sourceImageResponse = { code: 403, mimeType: 'text/html', bytes: Buffer.from('access denied') }
+  const response = JSON.parse(sc.doPost({ postData: { contents: JSON.stringify({ action: 'migrateBookImageToCloudinary', token: sc.createToken_(admin), bookId: 'B911' }) } }).getContent())
+  assertEqual(response.success, false, 'inaccessible image migration succeeded')
+  assertIncludes(response.error, 'accessible image', 'source failure message')
+  assertEqual(sc.getBookOrFail_('B911').ImageURL, source, 'failed migration replaced ImageURL')
+  assertEqual(scenario.state.fetchCalls.filter((call) => call.options.method === 'post').length, 0, 'failed source attempted Cloudinary upload')
+})
+
+test('[cloudinary] lookup errors include safe HTTP or transport diagnostics', () => {
+  const scenario = makeSandbox()
+  const sc = scenario.context
+  sc.initializeSheets()
+  const admin = { UserID: 'U921', Name: 'Image Admin', Email: 'image-admin3@example.com', Phone: '9876543213', District: 'Kochi', Role: 'Admin', Status: 'Active', JoinedDate: '2026-01-01', PasswordHash: 'x', Salt: 's' }
+  sc.appendRecord_('USERS', admin)
+  const source = 'https://drive.google.com/thumbnail?id=diagnostic123456789&sz=w1000'
+  sc.appendRecord_('BOOKS', { BookID: 'B921', SellerID: 'U921', Title: 'Diagnostic Image', Author: 'Test Author', Category: 'Fiction', Condition: 'Good', ImageURL: source, ListingType: 'Sell', Price: 100, Status: 'Available', District: 'Kochi' })
+  scenario.state.properties.set('CLOUDINARY_CLOUD_NAME', 'vw9o7lft')
+  scenario.state.properties.set('CLOUDINARY_API_KEY', 'test-api-key')
+  scenario.state.properties.set('CLOUDINARY_API_SECRET', 'test-api-secret')
+  const invoke = () => JSON.parse(sc.doPost({ postData: { contents: JSON.stringify({ action: 'migrateBookImageToCloudinary', token: sc.createToken_(admin), bookId: 'B921' }) } }).getContent())
+
+  scenario.state.cloudinaryLookupResponse = { code: 401, body: { error: { message: 'Invalid api_key=test-api-key token=private-token signature=private-signature' } } }
+  const httpFailure = invoke()
+  assertEqual(httpFailure.success, false, 'HTTP lookup error unexpectedly succeeded')
+  assertIncludes(httpFailure.error, 'HTTP 401', 'lookup HTTP status missing')
+  assertIncludes(httpFailure.error, '[redacted]', 'sensitive Cloudinary fields were not redacted')
+  assert(!/test-api-key|private-token|private-signature/.test(httpFailure.error), 'lookup error exposed credentials, token, or signature')
+  assertEqual(sc.getBookOrFail_('B921').ImageURL, source, 'HTTP lookup error changed ImageURL')
+
+  scenario.state.cloudinaryLookupResponse = null
+  scenario.state.cloudinaryLookupException = 'DNS failure api_secret=test-api-secret token=private-token'
+  const transportFailure = invoke()
+  assertEqual(transportFailure.success, false, 'transport lookup error unexpectedly succeeded')
+  assertIncludes(transportFailure.error, 'status unavailable', 'transport failure status was misleading')
+  assert(!/test-api-secret|private-token/.test(transportFailure.error), 'transport error exposed credentials or token')
+  assertEqual(sc.getBookOrFail_('B921').ImageURL, source, 'transport lookup error changed ImageURL')
+})
+
+function cloudinaryUploadScenario(bookId) {
+  const scenario = makeSandbox()
+  const sc = scenario.context
+  sc.initializeSheets()
+  const admin = { UserID: 'U93' + bookId.slice(1), Name: 'Image Admin', Email: 'image-admin-' + bookId + '@example.com', Phone: '9876543215', District: 'Kochi', Role: 'Admin', Status: 'Active', JoinedDate: '2026-01-01', PasswordHash: 'x', Salt: 's' }
+  sc.appendRecord_('USERS', admin)
+  const source = 'https://drive.google.com/thumbnail?id=uploadDiag' + bookId + '12345&sz=w1000'
+  sc.appendRecord_('BOOKS', { BookID: bookId, SellerID: admin.UserID, Title: 'Upload Diagnostic', Author: 'Test Author', Category: 'Fiction', Condition: 'Good', ImageURL: source, ListingType: 'Sell', Price: 100, Status: 'Available', District: 'Kochi' })
+  scenario.state.properties.set('CLOUDINARY_CLOUD_NAME', 'vw9o7lft')
+  scenario.state.properties.set('CLOUDINARY_API_KEY', 'test-api-key')
+  scenario.state.properties.set('CLOUDINARY_API_SECRET', 'test-api-secret')
+  return {
+    scenario, sc, source,
+    invoke: () => JSON.parse(sc.doPost({ postData: { contents: JSON.stringify({ action: 'migrateBookImageToCloudinary', token: sc.createToken_(admin), bookId }) } }).getContent()),
+    uploads: () => scenario.state.fetchCalls.filter((call) => call.options.method === 'post').length,
+  }
+}
+
+const SENSITIVE = /test-api-key|test-api-secret|private-token|private-signature/
+function assertUploadRejected(fx, failure, bookId, label) {
+  assertEqual(failure.success, false, label + ' unexpectedly succeeded')
+  assertEqual(failure.code, 502, label + ' status code')
+  assert(!SENSITIVE.test(failure.error), label + ' exposed credentials, token, or signature in the error')
+  assert(!SENSITIVE.test(fx.scenario.state.logs.join('\n')), label + ' exposed credentials, token, or signature in logs')
+  assertEqual(fx.sc.getBookOrFail_(bookId).ImageURL, fx.source, label + ' changed ImageURL')
+  assertEqual(fx.scenario.state.properties.get('CLOUDINARY_IMAGE_BACKUP_' + bookId) || null, null, label + ' wrote a recovery backup for an unconfirmed upload')
+}
+
+test('[cloudinary] upload HTTP errors report a sanitized status and Cloudinary message', () => {
+  const fx = cloudinaryUploadScenario('B931')
+  fx.scenario.state.cloudinaryUploadResponse = { code: 400, body: { error: { message: 'Invalid image file api_key=test-api-key signature=private-signature token=private-token api_secret=test-api-secret' } } }
+  const failure = fx.invoke()
+  assertUploadRejected(fx, failure, 'B931', 'HTTP 400 upload')
+  assertIncludes(failure.error, 'HTTP 400', 'upload HTTP status missing')
+  assertIncludes(failure.error, 'Invalid image file', 'Cloudinary upload error message missing')
+  assertIncludes(failure.error, '[redacted]', 'sensitive Cloudinary fields were not redacted')
+  assertIncludes(failure.error, 'validJson=true', 'upload JSON validity missing')
+  assertIncludes(failure.error, 'secure_url present=false', 'secure_url presence missing')
+  assertIncludes(failure.error, 'public_id matched=false', 'public_id match flag missing')
+  assert(fx.scenario.state.logs.some((line) => line.includes('Cloudinary upload diagnostic') && line.includes('HTTP 400')), 'upload diagnostic was not logged')
+  assertEqual(fx.uploads(), 1, 'exactly one upload attempt expected')
+})
+
+test('[cloudinary] successful HTTP responses with a mismatched public_id are rejected', () => {
+  const fx = cloudinaryUploadScenario('B932')
+  // A bare (unprefixed) or otherwise different public_id is not the asset that
+  // was requested under swapshelf/books, so the upload must not be trusted.
+  fx.scenario.state.cloudinaryUploadResponse = {
+    code: 200,
+    body: { public_id: 'book_B932_deadbeefdeadbeef', secure_url: 'https://res.cloudinary.com/vw9o7lft/image/upload/v1/swapshelf/books/book_B932_deadbeefdeadbeef.jpg' },
+  }
+  const failure = fx.invoke()
+  assertUploadRejected(fx, failure, 'B932', 'public_id mismatch upload')
+  assertIncludes(failure.error, 'HTTP 200', 'mismatch HTTP status missing')
+  assertIncludes(failure.error, 'public_id did not match', 'public_id mismatch reason missing')
+  assertIncludes(failure.error, 'expected swapshelf/books/book_B932_', 'expected folder-prefixed public_id missing')
+  assertIncludes(failure.error, 'returned book_B932_deadbeefdeadbeef', 'returned public_id missing')
+  assertIncludes(failure.error, 'validJson=true', 'mismatch JSON validity missing')
+  assertIncludes(failure.error, 'secure_url present=true', 'mismatch secure_url presence missing')
+  assertIncludes(failure.error, 'public_id matched=false', 'mismatch flag missing')
+})
+
+test('[cloudinary] non-JSON upload responses are rejected with a JSON diagnostic', () => {
+  const fx = cloudinaryUploadScenario('B933')
+  fx.scenario.state.cloudinaryUploadResponse = { code: 200, body: '<html>Bad Gateway</html>' }
+  const failure = fx.invoke()
+  assertUploadRejected(fx, failure, 'B933', 'non-JSON upload')
+  assertIncludes(failure.error, 'HTTP 200', 'non-JSON HTTP status missing')
+  assertIncludes(failure.error, 'response was not valid JSON', 'JSON validity reason missing')
+  assertIncludes(failure.error, 'validJson=false', 'JSON validity flag missing')
+})
+
+test('[cloudinary] upload responses without secure_url are rejected even with the right public_id', () => {
+  const fx = cloudinaryUploadScenario('B934')
+  const leaf = 'book_B934_' + crypto.createHash('sha1').update(fx.source).digest('hex').slice(0, 16)
+  fx.scenario.state.cloudinaryUploadResponse = { code: 200, body: { public_id: 'swapshelf/books/' + leaf } }
+  const failure = fx.invoke()
+  assertUploadRejected(fx, failure, 'B934', 'missing secure_url upload')
+  assertIncludes(failure.error, 'secure_url', 'secure_url reason missing')
+  assertIncludes(failure.error, 'secure_url present=false', 'secure_url flag missing')
+  assertIncludes(failure.error, 'public_id matched=true', 'public_id match flag missing')
+})
+
+test('[cloudinary] upload transport failures report sanitized status-unavailable diagnostics', () => {
+  const fx = cloudinaryUploadScenario('B935')
+  fx.scenario.state.cloudinaryUploadException = 'Connection reset api_secret=test-api-secret Authorization: Basic abc123 token=private-token'
+  const failure = fx.invoke()
+  assertUploadRejected(fx, failure, 'B935', 'transport upload failure')
+  assertIncludes(failure.error, 'status unavailable', 'transport status missing')
+  assertIncludes(failure.error, '[redacted]', 'transport detail was not redacted')
+  assert(fx.scenario.state.logs.some((line) => line.includes('Cloudinary upload diagnostic') && line.includes('status unavailable')), 'transport diagnostic was not logged')
+})
+
+test('[cloudinary] a retry reuses the previously uploaded asset by its folder-prefixed public_id', () => {
+  const fx = cloudinaryUploadScenario('B936')
+  const first = fx.invoke()
+  assertEqual(first.success, true, 'first migration failed')
+  assertEqual(fx.uploads(), 1, 'first migration did not upload exactly once')
+  // Simulate a lost recovery backup: the sheet still points at the source,
+  // but Cloudinary already holds the asset under its folder-prefixed ID.
+  fx.sc.updateRecord_('BOOKS', fx.sc.getBookOrFail_('B936')._row, { ImageURL: fx.source })
+  fx.scenario.state.properties.delete('CLOUDINARY_IMAGE_BACKUP_B936')
+  const retry = fx.invoke()
+  assertEqual(retry.success, true, 'retry migration failed: ' + (retry.error || ''))
+  assertEqual(retry.data.reusedUpload, true, 'retry did not reuse the existing Cloudinary asset')
+  assertEqual(fx.uploads(), 1, 'retry uploaded a duplicate')
+  assertEqual(fx.sc.getBookOrFail_('B936').ImageURL, retry.data.imageURL, 'retry did not restore the Cloudinary URL')
 })
 
 test('[exchange notifications] outcomes reach the correct participants once and persist', () => {

@@ -93,7 +93,7 @@ if (Test-Path $claspJsonPath) {
 }
 
 if ($ScriptId -and $ScriptId -ne $configuredId) {
-  $config = [ordered]@{ scriptId = $ScriptId; rootDir = 'backend' }
+  $config = [ordered]@{ scriptId = $ScriptId; rootDir = 'backend'; scriptExtensions = @('gs') }
   $config | ConvertTo-Json | Set-Content -Path $claspJsonPath -Encoding UTF8
   $configuredId = $ScriptId
   Write-Ok "Saved .clasp.json for script $ScriptId (git-ignored)."
@@ -141,18 +141,44 @@ Write-Ok "clasp is authenticated."
 # --------------------------------------------------------------------------
 # 3. Upload the code
 # --------------------------------------------------------------------------
+Write-Step "Checking files that will be pushed (clasp show-file-status)"
+$status = Invoke-Clasp -Arguments @('show-file-status') -AllowFailure
+if ($status.ExitCode -ne 0) {
+  Write-Host $status.Output -ForegroundColor Red
+  Stop-WithMessage @"
+clasp reports conflicting or unpushable files, so nothing was pushed.
+
+The usual cause is a leftover copy pulled as .js next to the canonical .gs
+file (for example backend/Code.js beside backend/Code.gs). clasp refuses to
+guess which copy is current. Delete the stray .js copies - backend/*.gs is
+the source of truth - then run again.
+"@
+}
+Write-Host ($status.Output.Trim()) -ForegroundColor DarkGray
+
 Write-Step "Pushing backend/*.gs to Apps Script"
 $push = Invoke-Clasp -Arguments @('push') -AllowFailure
-if ($push.ExitCode -ne 0) {
-  if ($push.Output -match 'manifest') {
-    Write-Warn "The remote appsscript.json differs from backend/appsscript.json; pushing it with --force."
-    Write-Warn "This sets time zone Asia/Kolkata and Web App access 'Anyone'. If your project uses"
-    Write-Warn "another time zone, set it in backend/appsscript.json to match before deploying."
+# clasp 3.x in a non-interactive shell does NOT fail when the manifest
+# changed: it prints "Skipping push." and exits 0 without uploading anything.
+# Treat that like a manifest refusal and retry with --force (explained
+# below) instead of reporting success for code that was never pushed.
+if ($push.ExitCode -ne 0 -or $push.Output -match 'Skipping push') {
+  if ($push.Output -match 'manifest|Skipping push') {
+    Write-Warn "The remote appsscript.json differs from backend/appsscript.json."
+    Write-Warn "Retrying with --force overwrites the ENTIRE remote manifest with the local"
+    Write-Warn "file: time zone, runtime, Web App access/executeAs and oauthScopes all come"
+    Write-Warn "from backend/appsscript.json. Review that file before continuing. The Web App"
+    Write-Warn "URL and deployment ID do not change; only the manifest content is replaced."
     $push = Invoke-Clasp -Arguments @('push', '--force')
-  } else {
-    Write-Host $push.Output -ForegroundColor Red
-    Stop-WithMessage "clasp push failed."
   }
+}
+if ($push.ExitCode -ne 0) {
+  Write-Host $push.Output -ForegroundColor Red
+  Stop-WithMessage "clasp push failed."
+}
+if ($push.Output -match 'already up to date') {
+  Write-Warn "clasp pushed nothing: it considers the remote project already up to date."
+  Write-Warn "If you expected changes, verify backend/*.gs matches what you intend to deploy."
 }
 Write-Ok "Backend code uploaded."
 Write-Host ($push.Output.Trim())
