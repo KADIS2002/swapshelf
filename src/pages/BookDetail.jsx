@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { getBookById, deleteBook, recordWhatsAppConnection } from '../api/endpoints'
+import { getBookById, getBooks, deleteBook, recordWhatsAppConnection } from '../api/endpoints'
 import { requestNotificationRefresh } from '../contexts/NotificationContext'
 import { useToast } from '../components/common/Toast'
 import BookCover from '../components/common/BookCover'
@@ -9,11 +9,60 @@ import Button from '../components/common/Button'
 import Card from '../components/common/Card'
 import ConditionBadge from '../components/common/ConditionBadge'
 import StatusBadge from '../components/common/StatusBadge'
-import { MapPin, RefreshCw, Edit, Trash2, MessageCircle, Heart } from 'lucide-react'
-import { toObject } from '../utils/normalize'
+import { ChevronLeft, ChevronRight, MapPin, RefreshCw, Edit, Trash2, MessageCircle, Heart } from 'lucide-react'
+import { toList, toObject } from '../utils/normalize'
 import { useWishlist } from '../contexts/WishlistContext'
+import BookCard from '../components/common/BookCard'
 
 const Toast = useToast
+
+const normCat = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+
+// Related categories use only the actual SwapShelf categories (see
+// src/constants/categories.js). Examples from product spec mapped to real values.
+const RELATED_CATEGORIES = {
+  selfhelp: ['business', 'nonfiction', 'biography', 'finance'],
+  fiction: ['fantasy', 'nonfiction', 'biography'],
+  nonfiction: ['selfhelp', 'biography', 'business', 'history', 'science'],
+  business: ['finance', 'selfhelp', 'nonfiction'],
+  science: ['nonfiction', 'history', 'business'],
+  history: ['biography', 'nonfiction', 'science'],
+  biography: ['history', 'nonfiction', 'selfhelp'],
+  fantasy: ['fiction', 'nonfiction'],
+  finance: ['business', 'selfhelp', 'nonfiction'],
+}
+
+function buildRecommendations(candidates, currentBook, viewer) {
+  const currentId = String(currentBook?.BookID || '')
+  const viewerId = viewer?.UserID != null ? String(viewer.UserID) : ''
+  const currentCat = normCat(currentBook?.Category)
+  const related = new Set(RELATED_CATEGORIES[currentCat] || [])
+
+  const eligible = []
+  const seen = new Set()
+  for (const b of toList(candidates, ['books'])) {
+    const id = String(b?.BookID || '')
+    if (!id || id === currentId || seen.has(id)) continue
+    seen.add(id)
+
+    const status = String(b?.Status || 'Available').trim()
+    if (status !== 'Available') continue
+
+    const ownerId = String(b?.SellerID || b?.OwnerID || '')
+    if (viewerId && ownerId && ownerId === viewerId) continue
+
+    const cat = normCat(b?.Category)
+    let rank = 3
+    if (currentCat && cat === currentCat) rank = 1
+    else if (currentCat && related.has(cat)) rank = 2
+    else if (!currentCat) rank = 2
+
+    eligible.push({ book: b, rank })
+  }
+
+  eligible.sort((a, b) => a.rank - b.rank)
+  return eligible.map((x) => x.book)
+}
 
 const whatsAppErrorMessage = (err) => {
   const raw = String(err?.message || 'Could not open WhatsApp')
@@ -34,12 +83,43 @@ const BookDetail = () => {
   const [action, setAction] = useState(null)
   const [actionError, setActionError] = useState('')
   const [error, setError] = useState('')
+  const [recommendations, setRecommendations] = useState([])
+  const recommendationsRef = useRef(null)
   const toast = Toast()
 
   useEffect(() => {
     loadBook()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, userToken])
+
+  useEffect(() => {
+    if (!book?.BookID) {
+      setRecommendations([])
+      return
+    }
+    let active = true
+    const loadRecommendations = async () => {
+      try {
+        // Reuse existing book list endpoint; compute category-priority picks client-side.
+        const result = await getBooks({
+          ...(userToken ? { token: userToken } : {}),
+          limit: 100,
+          sortBy: 'newest',
+        })
+        if (!active) return
+        setRecommendations(buildRecommendations(result, book, user))
+      } catch {
+        if (active) setRecommendations([])
+      }
+    }
+    loadRecommendations()
+    return () => { active = false }
+  }, [book?.BookID, book?.Category, book?.SellerID, userToken, user?.UserID])
+
+  const scrollRecommendations = (direction) => {
+    const track = recommendationsRef.current
+    if (track) track.scrollBy({ left: direction * Math.max(260, track.clientWidth * 0.8), behavior: 'smooth' })
+  }
 
   const loadBook = async () => {
     setLoading(true)
@@ -405,6 +485,54 @@ const BookDetail = () => {
           )}
         </div>
       </div>
+
+      {recommendations.length > 0 && (
+        <section className="mt-14 border-t border-line pt-10" aria-labelledby="book-recommendations-heading">
+          <div className="mb-5 flex items-end justify-between gap-3 sm:mb-6">
+            <div>
+              <h2 id="book-recommendations-heading" className="font-serif text-2xl font-semibold text-charcoal sm:text-3xl">
+                You May Also Like
+              </h2>
+              <p className="mt-2 text-sm text-ink-muted sm:text-base">
+                More stories and ideas worth exploring.
+              </p>
+            </div>
+            <div className="hidden shrink-0 items-center gap-2 sm:flex">
+              <button
+                type="button"
+                onClick={() => scrollRecommendations(-1)}
+                aria-label="Scroll recommendations left"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-forest/15 bg-white text-forest transition hover:border-forest hover:bg-forest hover:text-cream focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollRecommendations(1)}
+                aria-label="Scroll recommendations right"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-forest/15 bg-white text-forest transition hover:border-forest hover:bg-forest hover:text-cream focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <ChevronRight size={18} />
+              </button>
+            </div>
+          </div>
+
+          <div
+            ref={recommendationsRef}
+            className="shelf-track flex gap-3 overflow-x-auto pb-4 scroll-smooth snap-x snap-mandatory touch-pan-x sm:gap-4"
+            aria-label="Recommended books"
+          >
+            {recommendations.map((item) => (
+              <div
+                key={item.BookID}
+                className="shelf-item w-[46vw] min-w-[150px] max-w-[240px] shrink-0 snap-start sm:w-[38vw] md:w-[30vw] lg:w-[calc(25%-12px)] lg:min-w-0"
+              >
+                <BookCard book={item} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }
