@@ -6,7 +6,7 @@ export { invalidateReadCache }
 // The Apps Script backend always answers HTTP 200, but reports failures in the
 // body as { success:false, error, code }. Turn those into rejected promises so
 // callers can show real errors instead of treating them as success.
-const call = async (action, params = {}) => {
+const call = async (action, params = {}, requestOptions = {}) => {
   const isConversationAction =
     action === 'createConnectionRequest' || action === 'startBookConversation'
   // Stringify explicitly so axios keeps the text/plain content type (see
@@ -23,7 +23,7 @@ const call = async (action, params = {}) => {
   })
   let body
   try {
-    body = await cachedPost(action, params)
+    body = await cachedPost(action, params, requestOptions)
   } catch (err) {
     console.error('[API] Apps Script transport error', {
       action,
@@ -97,8 +97,8 @@ export const adminLogin = (payload) =>
   call('adminLogin', payload)
 
 // ───────────────────────── BOOKS (PUBLIC) ─────────────────────────
-export const getBooks = (params = {}) =>
-  call('getBooks', params)
+export const getBooks = (params = {}, requestOptions = {}) =>
+  call('getBooks', params, requestOptions)
 
 export const getBookById = (bookId, token) =>
   call('getBookById', { bookId, ...(token ? { token } : {}) })

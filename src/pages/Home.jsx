@@ -68,7 +68,7 @@ function Home() {
 
   useEffect(() => {
     let active = true
-    getBooks({ ...(userToken ? { token: userToken } : {}), limit: 100, sortBy: 'newest' })
+    getBooks({ view: 'listing', ...(userToken ? { token: userToken } : {}), limit: 36, sortBy: 'newest' })
       .then((result) => { if (active) setBooks(toList(result, ['books'])) })
       .catch((error) => { if (active) toast.error(error.message || 'Could not load book shelves') })
     return () => { active = false }
@@ -88,13 +88,18 @@ function Home() {
   return <main className="pb-16">
     <section className="relative isolate flex min-h-screen flex-col justify-center overflow-hidden bg-primary-hover pb-14 pt-[92px] sm:pb-20 sm:pt-24">
       <motion.img
-        src="https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1400&q=85"
+        src="https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1400&q=80"
+        srcSet="https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=768&q=75 768w, https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1400&q=80 1400w"
+        sizes="100vw"
         alt="Warm, wood-panelled bookstore shelves filled with books"
         initial={reduceMotion ? false : { scale: 1.06 }}
         animate={{ scale: 1 }}
         transition={{ duration: 1.6, ease: [0.22, 1, 0.36, 1] }}
         className="absolute inset-0 -z-20 h-full w-full object-cover"
+        width="1400"
+        height="900"
         loading="eager"
+        fetchPriority="high"
       />
       <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[rgba(43,24,12,0.74)]"/>
       <div className="relative z-10 w-full px-6 sm:px-12">
@@ -178,7 +183,7 @@ function Home() {
     <section className="container-page grid gap-4 md:grid-cols-3">
       {promos.map(([title, text, cta, href, image], i) => (
         <article key={title} className="group relative isolate flex min-h-[310px] items-end overflow-hidden rounded-3xl bg-forest p-6 text-cream shadow-soft transition duration-300 hover:-translate-y-0.5 hover:shadow-card md:min-h-[370px] md:p-8">
-          <img src={image} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover transition duration-700 group-hover:scale-105"/>
+          <img src={image} alt="" width="1000" height="700" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover transition duration-700 group-hover:scale-105"/>
           <div className="absolute inset-0 -z-10 bg-gradient-to-t from-forest/95 via-forest/55 to-forest/10"/>
           <div>
             <p className="mb-3 text-xs font-semibold uppercase tracking-[.2em] text-cream/75">{['Pass it on', 'Find a story', 'Read together'][i]}</p>

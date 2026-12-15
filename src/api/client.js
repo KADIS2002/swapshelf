@@ -39,6 +39,9 @@ const inflight = new Map() // key -> promise
 const CACHEABLE_READ_ACTIONS = new Set(['getBooks', 'searchBooks', 'filterBooks', 'getBookById'])
 const MUTATING_ACTION_PREFIXES = ['add', 'update', 'delete', 'approve', 'reject', 'admin', 'create', 'cancel', 'submit', 'record', 'confirm', 'respond', 'mark', 'save', 'close', 'block', 'report', 'register', 'login', 'remove', 'start', 'initiate', 'select']
 
+const isReadAction = (action) =>
+  CACHEABLE_READ_ACTIONS.has(action) || /^(get|search|filter)/i.test(action)
+
 function isCacheable(action, params) {
   if (!CACHEABLE_READ_ACTIONS.has(action)) return false
   // getBookById can differ for owner/admin (pending/rejected visibility), so
@@ -79,29 +82,62 @@ function shouldInvalidateAfter(action) {
 export async function cachedPost(action, params = {}, options = {}) {
   const key = stableKey(action, params)
   const canCache = !options.skipCache && isCacheable(action, params)
+  // Share concurrent reads with identical parameters, including authenticated
+  // reads. This removes duplicate React Strict Mode/navigation requests while
+  // keeping private and transaction data out of the response cache.
+  const canDeduplicate = !options.skipCache && !options.signal && isReadAction(action)
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  const logTiming = (source, body) => {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    let responseBytes
+    if (action === 'getBooks') {
+      try { responseBytes = new TextEncoder().encode(JSON.stringify(body)).length } catch { responseBytes = undefined }
+    }
+    console.debug('[PERF] API request', {
+      action,
+      source,
+      duration_ms: Math.round(now - startedAt),
+      ...(responseBytes === undefined ? {} : { response_bytes: responseBytes }),
+    })
+  }
+
   if (canCache) {
     const hit = readCache.get(key)
-    if (hit && hit.expires > Date.now()) return hit.value
-    if (inflight.has(key)) return inflight.get(key)
+    if (hit && hit.expires > Date.now()) {
+      logTiming('memory_cache', hit.value)
+      return hit.value
+    }
+  }
+  if (canDeduplicate && inflight.has(key)) {
+    const joined = await inflight.get(key)
+    logTiming('inflight_deduplicated', joined)
+    return joined
   }
 
   const request = (async () => {
-    const body = await apiClient.post('', JSON.stringify({ action, ...params }))
+    const body = await apiClient.post('', JSON.stringify({ action, ...params }), options.signal ? { signal: options.signal } : undefined)
     return body
   })()
 
-  if (canCache) inflight.set(key, request)
+  if (canDeduplicate) inflight.set(key, request)
   try {
     const body = await request
+    logTiming('network', body)
     if (canCache && body && body.success !== false) {
       readCache.set(key, { expires: Date.now() + READ_CACHE_TTL_MS, value: body })
     }
     if (shouldInvalidateAfter(action)) {
       // Any mutation may affect book availability/lists/details.
       invalidateReadCache(['getBooks', 'searchBooks', 'filterBooks', 'getBookById'])
+      // Let reads started before a write finish for their current callers, but
+      // do not let a post-write refresh join one of those older requests.
+      inflight.clear()
     }
     return body
+  } catch (error) {
+    logTiming('network_error')
+    throw error
   } finally {
-    inflight.delete(key)
+    if (inflight.get(key) === request) inflight.delete(key)
   }
 }

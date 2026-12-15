@@ -11,9 +11,9 @@ import { useAuth } from '../contexts/AuthContext'
 import ProtectedRoute from '../components/common/ProtectedRoute'
 
 // Layouts
-import PublicLayout from '../components/layout/PublicLayout'
-import UserLayout from '../components/layout/UserLayout'
-import AdminLayout from '../components/layout/AdminLayout'
+const PublicLayout = lazy(() => import('../components/layout/PublicLayout'))
+const UserLayout = lazy(() => import('../components/layout/UserLayout'))
+const AdminLayout = lazy(() => import('../components/layout/AdminLayout'))
 
 // Pages (lazy-loaded to reduce initial bundle / speed up first paint)
 const Home = lazy(() => import('../pages/Home'))

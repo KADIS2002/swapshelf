@@ -144,8 +144,9 @@ const BookDetail = () => {
       try {
         // Reuse existing book list endpoint; compute category-priority picks client-side.
         const result = await getBooks({
+          view: 'listing',
           ...(userToken ? { token: userToken } : {}),
-          limit: 100,
+          limit: 24,
           sortBy: 'newest',
         })
         if (!active) return
@@ -288,7 +289,7 @@ const BookDetail = () => {
         <div className="relative">
           <div className="relative overflow-hidden rounded-3xl border border-line bg-sage/40 shadow-card">
             <div className="aspect-[4/5] max-h-[680px]">
-              <BookCover imageURL={book.ImageURL} alt={book.Title || 'Book cover'} className="h-full w-full object-cover" />
+              <BookCover imageURL={book.ImageURL} alt={book.Title || 'Book cover'} className="h-full w-full object-cover" priority />
             </div>
             <span className="absolute left-4 top-4 inline-flex items-center rounded-full border border-white/50 bg-surface/95 px-3.5 py-1.5 text-[11px] font-semibold tracking-wide text-forest shadow-soft backdrop-blur-sm">
               {book.Condition || 'Condition'}

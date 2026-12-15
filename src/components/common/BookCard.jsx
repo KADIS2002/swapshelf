@@ -5,7 +5,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useWishlist } from '../../contexts/WishlistContext'
 import BookCover from './BookCover'
 
-const BookCard = ({ book }) => {
+const BookCard = ({ book, priority = false }) => {
   const navigate = useNavigate()
   const location = useLocation()
   const { userToken } = useAuth()
@@ -29,7 +29,7 @@ const BookCard = ({ book }) => {
   return <motion.article whileHover={{ y: -4 }} transition={{ duration: 0.22 }} className="book-card group flex h-full flex-col rounded-[18px]">
     <div className="relative overflow-hidden rounded-t-[18px] bg-cream">
       <Link to={`/books/${book.BookID}`} aria-label={`View ${book.Title}`} className="block">
-        <BookCover imageURL={book.ImageURL} alt={book.Title} className="book-card-cover"/>
+        <BookCover imageURL={book.ImageURL} alt={book.Title} className="book-card-cover" priority={priority}/>
       </Link>
       <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-[10px] font-semibold uppercase tracking-[.14em] text-forest shadow-sm backdrop-blur">{book.Condition || 'Pre-loved'}</span>
       {book.Status && book.Status !== 'Available' && <span className="absolute bottom-3 left-3 rounded-full bg-charcoal/85 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-cream">{book.Status}</span>}

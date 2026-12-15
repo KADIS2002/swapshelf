@@ -251,6 +251,7 @@ function doPost(e) {
 
 function route_(params, method) {
   var lock = null;
+  var requestStartedAt = Date.now();
   try {
     resetRequestCaches_();
     var action = String(params.action || '');
@@ -263,7 +264,7 @@ function route_(params, method) {
       if (!lock.tryLock(30000)) fail_('Server is busy, please try again', 503);
     }
     var result = route.fn(params) || {};
-    console.log('[API] action=' + action + ' success=true message=' + String(result.message || 'OK'));
+    console.log('[API] action=' + action + ' success=true message=' + String(result.message || 'OK') + ' duration_ms=' + (Date.now() - requestStartedAt));
     return sendResponse({ success: true, message: result.message || 'OK', data: result.data === undefined ? null : result.data });
   } catch (err) {
     if (err && err.isApiError) {
@@ -402,10 +403,12 @@ function createAdminUser() {
 
 var __sheetCache = null;
 var __sheetDataCache = null;
+var __bookListingDataCache = null;
 
 function resetRequestCaches_() {
   __sheetCache = {};
   __sheetDataCache = {};
+  __bookListingDataCache = null;
 }
 
 function getSheet_(name) {
@@ -446,6 +449,30 @@ function getSheetData(sheetName) {
   return out;
 }
 
+function getBookListingData_() {
+  if (__bookListingDataCache !== null) return __bookListingDataCache;
+  var sheet = getSheet_(SHEET.BOOKS);
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return (__bookListingDataCache = []);
+  // The stable BOOKS schema keeps all marketplace fields in columns 1–13;
+  // transaction and description columns follow. Read only the card/query data.
+  var values = sheet.getRange(1, 1, lastRow, 13).getValues();
+  var selectedHeaders = HEADERS[SHEET.BOOKS].slice(0, 13);
+  var out = [];
+  for (var r = 1; r < values.length; r++) {
+    if (values[r][0] === '' || values[r][0] === null) continue;
+    var record = { _row: r + 1 };
+    for (var c = 0; c < selectedHeaders.length; c++) {
+      var value = values[r][c];
+      if (value instanceof Date) value = Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+      record[selectedHeaders[c]] = value;
+    }
+    out.push(record);
+  }
+  __bookListingDataCache = out;
+  return out;
+}
+
 function appendRecord_(sheetName, obj) {
   var sh = getSheet_(sheetName);
   var headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
@@ -453,6 +480,7 @@ function appendRecord_(sheetName, obj) {
   var row = headers.map(function (h) { return obj[h] !== undefined ? obj[h] : ''; });
   sh.getRange(sh.getLastRow() + 1, 1, 1, headers.length).setValues([row]);
   if (__sheetDataCache) delete __sheetDataCache[sheetName];
+  if (sheetName === SHEET.BOOKS) __bookListingDataCache = null;
   invalidateBooksCacheForSheet_(sheetName);
 }
 
@@ -470,6 +498,7 @@ function updateRecord_(sheetName, rowIndex, changes) {
   });
   range.setValues([row]);
   if (__sheetDataCache) delete __sheetDataCache[sheetName];
+  if (sheetName === SHEET.BOOKS) __bookListingDataCache = null;
   invalidateBooksCacheForSheet_(sheetName);
 }
 
@@ -502,6 +531,7 @@ function ensureMissingSchemaHeaders_(sheetName, sh, headers, values) {
 function deleteRecord_(sheetName, rowIndex) {
   getSheet_(sheetName).deleteRow(rowIndex);
   if (__sheetDataCache) delete __sheetDataCache[sheetName];
+  if (sheetName === SHEET.BOOKS) __bookListingDataCache = null;
   invalidateBooksCacheForSheet_(sheetName);
 }
 
@@ -514,7 +544,9 @@ function invalidateBooksCacheForSheet_(sheetName) {
     if (!cache) return;
     // Bump a cache version so all public book-list cache keys become stale.
     // (ScriptCache has no prefix delete; versioning is cheap and safe.)
-    var v = String(Date.now());
+    // Include entropy so multiple listing-affecting writes in the same
+    // millisecond cannot reuse a cache generation.
+    var v = String(Date.now()) + '-' + Math.random().toString(36).slice(2, 10);
     cache.put('books_cache_v', v, 21600);
   } catch (e) { /* cache unavailable; correctness is preserved */ }
 }
@@ -778,6 +810,70 @@ function bookView_(b, usersMap) {
   return out;
 }
 
+// Lightweight card payload used by Browse/Home/recommendations. Detail pages
+// still use bookView_ so descriptions and all existing detail fields remain.
+function sellerDistrictsForBooks_(books) {
+  var needed = {};
+  books.forEach(function (book) { if (book.SellerID || book.OwnerID) needed[String(book.SellerID || book.OwnerID)] = true; });
+  var districts = {};
+  if (!books.length) return districts;
+  if (__sheetDataCache && Object.prototype.hasOwnProperty.call(__sheetDataCache, SHEET.USERS)) {
+    __sheetDataCache[SHEET.USERS].forEach(function (user) {
+      if (needed[String(user.UserID)]) districts[String(user.UserID)] = user.District || '';
+    });
+    return districts;
+  }
+  var sheet = getSheet_(SHEET.USERS);
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) return districts;
+  // USER columns 1 and 5 are UserID and District in the existing schema.
+  // The fields between them are read in one range; password/hash columns stay out.
+  var values = sheet.getRange(1, 1, lastRow, 5).getValues();
+  values.forEach(function (row) {
+    var id = String(row[0] || '');
+    if (needed[id]) districts[id] = row[4] || '';
+  });
+  return districts;
+}
+
+function bookListingView_(b, sellerDistricts) {
+  return {
+    BookID: b.BookID,
+    Title: b.Title,
+    Author: b.Author,
+    Category: b.Category,
+    Condition: b.Condition,
+    ListingType: b.ListingType,
+    Price: Number(b.Price) || 0,
+    Status: b.Status,
+    ImageURL: b.ImageURL,
+    SellerID: b.SellerID || b.OwnerID || '',
+    SellerDistrict: sellerDistricts[String(b.SellerID || b.OwnerID || '')] || b.District || ''
+  };
+}
+
+function activeExchangeBookMap_() {
+  var cacheKey = 'books_active_exchange_v1_' + booksCacheVersion_();
+  try {
+    var cache = CacheService.getScriptCache();
+    var hit = cache && cache.get(cacheKey);
+    if (hit) return JSON.parse(hit);
+  } catch (e) { /* cache unavailable; calculate from current sheet rows */ }
+
+  var active = {};
+  getSheetData(SHEET.CONNECTIONS).forEach(function (deal) {
+    if (deal.ConnectionType !== CONNECTION_TYPE.BOOK_EXCHANGE || !deal.OfferedBookID || !isOwnerConfirmedDeal_(deal.DealStatus)) return;
+    active[String(deal.DealBookID || deal.BookID)] = true;
+    active[String(deal.OfferedBookID)] = true;
+  });
+  try {
+    var cache2 = CacheService.getScriptCache();
+    cache2 && cache2.put(cacheKey, JSON.stringify(active), 60);
+  } catch (e2) { /* cache unavailable; correctness is preserved */ }
+  return active;
+}
+
 function processImage_(img, bookId) {
   img = (img === undefined || img === null) ? '' : String(img).trim();
   if (!img) return '';
@@ -832,6 +928,7 @@ function validateBookInput_(p, existing) {
 }
 
 function queryBooks_(p, requireQuery) {
+  var perfStart = Date.now();
   var q = str_(has_(p, 'query') ? p.query : p.q, 'Search query', { max: 100 }).toLowerCase();
   if (requireQuery && !q) fail_('Search query is required');
 
@@ -839,26 +936,31 @@ function queryBooks_(p, requireQuery) {
   // Marketplace queries are public, but when a valid session is supplied,
   // remove the authenticated user's listings before filtering and paging.
   // The token is the source of identity; never trust a caller-supplied user ID.
+  var authStart = Date.now();
   var viewer = tryUser_(p);
   if (p.token && !viewer) validateUser(p);
+  var authMs = Date.now() - authStart;
   var viewerId = viewer ? String(viewer.UserID === undefined || viewer.UserID === null ? '' : viewer.UserID).trim() : '';
   var needsExchangeCheck = !p.status; // public marketplace defaults to Available
-  var activeExchangeBooks = {};
-  if (needsExchangeCheck) {
-    getSheetData(SHEET.CONNECTIONS).forEach(function (deal) {
-      if (deal.ConnectionType !== CONNECTION_TYPE.BOOK_EXCHANGE || !deal.OfferedBookID || !isOwnerConfirmedDeal_(deal.DealStatus)) return;
-      activeExchangeBooks[String(deal.DealBookID || deal.BookID)] = true;
-      activeExchangeBooks[String(deal.OfferedBookID)] = true;
-    });
-  }
-  var books = getSheetData(SHEET.BOOKS).filter(function (b) {
+  var exchangeStart = Date.now();
+  var activeExchangeBooks = needsExchangeCheck ? activeExchangeBookMap_() : {};
+  var exchangeMs = Date.now() - exchangeStart;
+  var booksReadStart = Date.now();
+  var allBooks = getSheetData(SHEET.BOOKS);
+  var booksReadMs = Date.now() - booksReadStart;
+  var processStart = Date.now();
+  var books = allBooks.filter(function (b) {
     var ownerId = String(b.SellerID || b.OwnerID || '').trim();
     var available = b.Status === BOOK_STATUS.AVAILABLE && !b.ReservedExchangeID && !activeExchangeBooks[String(b.BookID)];
     return available && (!viewer || ownerId !== viewerId);
   });
 
   if (q) books = books.filter(function (b) { return [b.Title, b.Author, b.Category].join(' ').toLowerCase().indexOf(q) > -1; });
-  if (p.category) books = books.filter(function (b) { return same(b.Category, p.category); });
+  if (p.category) {
+    var normalizeCategory = function (value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, ''); };
+    var requestedCategory = normalizeCategory(p.category);
+    books = books.filter(function (b) { return normalizeCategory(b.Category) === requestedCategory; });
+  }
   if (p.condition) books = books.filter(function (b) { return same(b.Condition, p.condition); });
   if (p.district) books = books.filter(function (b) { return same(b.District, p.district); });
   if (p.listingType) {
@@ -886,14 +988,38 @@ function queryBooks_(p, requireQuery) {
   var page = parseInt(p.page, 10); if (!isFinite(page) || page < 1) page = 1;
   var total = books.length;
   var sliceRows = books.slice((page - 1) * limit, page * limit);
+  var filterSortMs = Date.now() - processStart;
+  var listingView = String(p.view || '').toLowerCase() === 'listing';
   var usersMap = null;
-  if (sliceRows.length) {
+  var sellerReadStart = Date.now();
+  var sellerDistricts = listingView ? sellerDistrictsForBooks_(sliceRows) : null;
+  if (sliceRows.length && !listingView) {
     var users = getSheetData(SHEET.USERS);
     usersMap = {};
     for (var ui = 0; ui < users.length; ui++) { usersMap[users[ui].UserID] = users[ui]; }
   }
-  var slice = sliceRows.map(function (b) { return bookView_(b, usersMap); });
-  return { books: slice, total: total, page: page, limit: limit, totalPages: Math.max(1, Math.ceil(total / limit)) };
+  var sellerReadMs = Date.now() - sellerReadStart;
+  var decorationStart = Date.now();
+  var slice = sliceRows.map(function (b) { return listingView ? bookListingView_(b, sellerDistricts) : bookView_(b, usersMap); });
+  var decorationMs = Date.now() - decorationStart;
+  var performanceData = {
+    view: listingView ? 'listing' : 'full',
+    auth_ms: authMs,
+    exchange_check_ms: exchangeMs,
+    books_read_ms: booksReadMs,
+    filter_sort_ms: filterSortMs,
+    seller_lookup_ms: sellerReadMs,
+    decorate_ms: decorationMs,
+    total_ms: Date.now() - perfStart,
+    matched: total,
+    returned: slice.length,
+    page: page,
+    limit: limit
+  };
+  console.log('[PERF] books_query ' + JSON.stringify(performanceData));
+  var response = { books: slice, total: total, page: page, limit: limit, totalPages: Math.max(1, Math.ceil(total / limit)) };
+  if (p.perf === true) response.performance = performanceData;
+  return response;
 }
 
 function removeBookCore_(book, byAdmin, actor) {
@@ -935,19 +1061,26 @@ function booksCacheKey_(p, requireQuery) {
     'max=' + norm(p.maxPrice),
     'so=' + norm(p.sortBy || 'newest'),
     'p=' + String(parseInt(p.page, 10) || 1),
-    'l=' + String(parseInt(p.limit, 10) || CONFIG.DEFAULT_PAGE_SIZE)
+    'l=' + String(parseInt(p.limit, 10) || CONFIG.DEFAULT_PAGE_SIZE),
+    'v=' + norm(p.view || 'full'),
+    'perf=' + (p.perf === true ? '1' : '0')
   ];
   // Script cache keys max 250 chars.
   return parts.join('|').slice(0, 240);
 }
 
 function queryBooksCached_(p, requireQuery) {
+  var cacheLookupStart = Date.now();
   var key = booksCacheKey_(p, requireQuery);
   if (key) {
     try {
       var cache = CacheService.getScriptCache();
       var hit = cache && cache.get(key);
-      if (hit) return JSON.parse(hit);
+      if (hit) {
+        var cached = JSON.parse(hit);
+        console.log('[PERF] books_cache_hit ' + JSON.stringify({ view: String(p.view || 'full'), duration_ms: Date.now() - cacheLookupStart, returned: cached.books ? cached.books.length : 0, page: cached.page || 1 }));
+        return cached;
+      }
     } catch (e) { /* ignore cache read issues */ }
   }
   var data = queryBooks_(p, requireQuery);
@@ -1033,14 +1166,24 @@ function getMyBooks(p) {
   var user = validateUser(p);
   var usersMap = toMap_(getSheetData(SHEET.USERS), 'UserID');
   var connections = getSheetData(SHEET.CONNECTIONS);
+  var dealsByBook = {};
+  connections.forEach(function (deal) {
+    if (!isOwnerConfirmedDeal_(deal.DealStatus)) return;
+    var ids = [String(deal.DealBookID || deal.BookID || ''), String(deal.OfferedBookID || '')];
+    ids.forEach(function (bookId) {
+      if (!bookId) return;
+      var existing = dealsByBook[bookId];
+      var date = String(deal.ReservationDate || '');
+      if (!existing || date > existing.date) dealsByBook[bookId] = { deal: deal, date: date };
+    });
+  });
   var books = getSheetData(SHEET.BOOKS)
     .filter(function (b) { return b.SellerID === user.UserID; })
     .sort(function (a, b) { return b._row - a._row; })
     .map(function (b) {
       var out = bookView_(b, usersMap);
-      var deal = connections.filter(function (c) {
-          return (String(c.DealBookID || c.BookID) === String(b.BookID) || String(c.OfferedBookID || '') === String(b.BookID)) && isOwnerConfirmedDeal_(c.DealStatus);
-        }).sort(function (a, z) { return String(z.ReservationDate || '').localeCompare(String(a.ReservationDate || '')); })[0];
+      var indexedDeal = dealsByBook[String(b.BookID)];
+      var deal = indexedDeal ? indexedDeal.deal : null;
       if (deal) {
         out.ReservationDate = deal ? (deal.ReservationDate || b.ReservationDate || '') : (b.ReservationDate || '');
         out.FollowUpDate = deal ? (deal.FollowUpDate || b.FollowUpDate || '') : (b.FollowUpDate || '');

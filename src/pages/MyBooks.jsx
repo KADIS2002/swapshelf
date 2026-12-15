@@ -53,14 +53,13 @@ const MyBooks = () => {
     let active = true
     const run = async () => {
       setLoading(true)
+      getOwnerContactFollowUps(userToken)
+        .then((res) => { if (active) setFollowUps(res ? toList(res, ['followUps']) : []) })
+        .catch(() => { if (active) setFollowUps([]) })
       try {
-        const [res, followUpRes] = await Promise.all([
-          getMyBooks(userToken),
-          getOwnerContactFollowUps(userToken).catch(() => null),
-        ])
+        const res = await getMyBooks(userToken)
         if (!active) return
         setBooks(toList(res, ['books']))
-        setFollowUps(followUpRes ? toList(followUpRes, ['followUps']) : [])
       } catch (err) {
         if (active) toast.error(err.message || 'Failed to load your books')
       } finally {
@@ -73,13 +72,12 @@ const MyBooks = () => {
 
   const loadMyBooks = async () => {
     setLoading(true)
+    getOwnerContactFollowUps(userToken)
+      .then((res) => setFollowUps(res ? toList(res, ['followUps']) : []))
+      .catch(() => setFollowUps([]))
     try {
-      const [res, followUpRes] = await Promise.all([
-        getMyBooks(userToken),
-        getOwnerContactFollowUps(userToken).catch(() => null),
-      ])
+      const res = await getMyBooks(userToken)
       setBooks(toList(res, ['books']))
-      setFollowUps(followUpRes ? toList(followUpRes, ['followUps']) : [])
     } catch (err) {
       toast.error(err.message || 'Failed to load your books')
     } finally {

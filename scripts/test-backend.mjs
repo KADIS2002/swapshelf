@@ -499,6 +499,43 @@ test('existing APIs still work', () => {
   assertIncludes(body.error, 'Email is required', 'login validation')
 })
 
+test('listing view returns card fields only and book detail keeps its description', () => {
+  const original = rows('BOOKS').find((book) => book.BookID === 'B001')
+  context.updateRecord_('BOOKS', original._row, { Description: 'Detail description remains available.' })
+  const listing = ok('getBooks', { view: 'listing', page: 1, limit: 12 })
+  const card = listing.books.find((book) => book.BookID === 'B001')
+  assert(card, 'listing projection omitted an available book')
+  assertEqual(card.Title, 'Clean Code', 'listing title')
+  assertEqual(card.SellerDistrict, 'Kochi', 'seller district')
+  assert(!Object.prototype.hasOwnProperty.call(card, 'Description'), 'listing response included the description')
+  const diagnostic = ok('getBooks', { view: 'listing', perf: true, page: 1, limit: 12 })
+  assert(Number.isFinite(diagnostic.performance.total_ms), 'opt-in backend timing was not returned')
+  const detail = ok('getBookById', { bookId: 'B001' })
+  assertEqual(detail.Description, 'Detail description remains available.', 'book detail description')
+  context.updateRecord_('BOOKS', original._row, { Description: original.Description || '' })
+
+  const current = rows('BOOKS').find((book) => book.BookID === 'B001')
+  context.updateRecord_('BOOKS', current._row, { Category: 'Self-help' })
+  const categoryMatch = ok('getBooks', { view: 'listing', category: 'Self Help', limit: 12 })
+  assert(categoryMatch.books.some((book) => book.BookID === 'B001'), 'listing category normalization changed')
+  context.updateRecord_('BOOKS', current._row, { Category: original.Category })
+})
+
+test('active exchange cache is invalidated when connection rows change', () => {
+  const before = ok('getBooks', { view: 'listing', limit: 12 })
+  assert(before.books.some((book) => book.BookID === 'B002'), 'exchange test fixture is not initially browseable')
+  context.appendRecord_('CONNECTIONS', {
+    ConnectionID: 'PERF_CACHE_TEST', ConnectionType: 'BOOK_EXCHANGE', DealStatus: 'OWNER_CONFIRMED',
+    DealBookID: 'B002', OfferedBookID: 'B003', BookID: 'B002',
+  })
+  const connection = rows('CONNECTIONS').find((row) => row.ConnectionID === 'PERF_CACHE_TEST')
+  const duringDeal = ok('getBooks', { view: 'listing', limit: 12 })
+  assert(!duringDeal.books.some((book) => ['B002', 'B003'].includes(book.BookID)), 'active exchange reservation was served from stale cache')
+  context.deleteRecord_('CONNECTIONS', connection._row)
+  const afterDeal = ok('getBooks', { view: 'listing', limit: 12 })
+  assert(afterDeal.books.some((book) => book.BookID === 'B002'), 'listing did not return after exchange cache invalidation')
+})
+
 test('authenticated marketplace queries hide the current owner before search, filters, and pagination', () => {
   const asOwner = ok('getBooks', { token: TOKEN.U001, limit: 1, page: 1 })
   assertEqual(asOwner.total, 3, 'owner-visible marketplace count should exclude own listing')

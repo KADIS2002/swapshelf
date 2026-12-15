@@ -9,6 +9,7 @@ import SwapShelfLogo from '../common/SwapShelfLogo'
 const Navbar = () => {
   const [open, setOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
+  const scrolledRef = useRef(false)
   const location = useLocation()
   const navigate = useNavigate()
   const { userToken, adminToken, logoutUser, logoutAdmin } = useAuth()
@@ -22,7 +23,12 @@ const Navbar = () => {
 
   useEffect(() => {
     if (!isHome) return undefined
-    const onScroll = () => setScrolled(window.scrollY > 24)
+    const onScroll = () => {
+      const next = window.scrollY > 24
+      if (next === scrolledRef.current) return
+      scrolledRef.current = next
+      setScrolled(next)
+    }
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)

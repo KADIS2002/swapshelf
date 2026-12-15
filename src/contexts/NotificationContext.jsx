@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -25,15 +26,26 @@ export function NotificationProvider({ children }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const inFlight = useRef(false)
+  const hasLoaded = useRef(false)
 
   const refresh = useCallback(async () => {
-    if (!userToken || inFlight.current) return
+    if (!userToken || inFlight.current || (typeof document !== 'undefined' && document.hidden)) return
     inFlight.current = true
-    setLoading(true)
+    const initialLoad = !hasLoaded.current
+    if (initialLoad) setLoading(true)
     try {
       const res = await getMyNotifications(userToken)
       const list = toList(res?.notifications, ['notifications'])
-      setNotifications(list)
+      setNotifications((current) => {
+        const unchanged = current.length === list.length && current.every((item, index) => {
+          const next = list[index]
+          if (!next) return false
+          const currentKeys = Object.keys(item)
+          return currentKeys.length === Object.keys(next).length &&
+            currentKeys.every((key) => item[key] === next[key])
+        })
+        return unchanged ? current : list
+      })
       setUnread(
         typeof res?.unread === 'number'
           ? res.unread
@@ -45,24 +57,32 @@ export function NotificationProvider({ children }) {
       // so the navbar does not spam toasts on every poll.
       setError(err?.message || 'Could not load notifications')
     } finally {
-      setLoading(false)
+      hasLoaded.current = true
+      if (initialLoad) setLoading(false)
       inFlight.current = false
     }
   }, [userToken])
 
   useEffect(() => {
     if (!userToken) {
+      hasLoaded.current = false
       setNotifications([])
       setUnread(0)
+      setLoading(false)
       setError('')
       return undefined
     }
 
+    hasLoaded.current = false
     refresh()
     const timer = window.setInterval(refresh, POLL_MS)
+    const handleVisibility = () => {
+      if (!document.hidden) refresh()
+    }
 
     const handleRefresh = () => refresh()
     window.addEventListener('swapshelf:notifications-refresh', handleRefresh)
+    document.addEventListener('visibilitychange', handleVisibility)
 
     return () => {
       window.clearInterval(timer)
@@ -70,6 +90,7 @@ export function NotificationProvider({ children }) {
         'swapshelf:notifications-refresh',
         handleRefresh,
       )
+      document.removeEventListener('visibilitychange', handleVisibility)
     }
   }, [userToken, refresh])
 
@@ -102,7 +123,7 @@ export function NotificationProvider({ children }) {
     }
   }, [userToken, refresh])
 
-  const value = {
+  const value = useMemo(() => ({
     notifications,
     unread,
     loading,
@@ -110,7 +131,7 @@ export function NotificationProvider({ children }) {
     refresh,
     markRead,
     markAllRead,
-  }
+  }), [notifications, unread, loading, error, refresh, markRead, markAllRead])
 
   return (
     <NotificationContext.Provider value={value}>

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { BookOpen, Filter, Plus, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { getBooks, searchBooks } from '../api/endpoints'
+import { getBooks } from '../api/endpoints'
 import BookCard from '../components/common/BookCard'
 import Skeleton from '../components/common/Skeleton'
 import EmptyState from '../components/common/EmptyState'
@@ -36,6 +36,10 @@ const Books = () => {
   const [error, setError] = useState('')
   const [showFilters, setShowFilters] = useState(false)
   const [page, setPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const [totalBooks, setTotalBooks] = useState(0)
+  const renderReceivedAt = useRef(0)
+  const hasRequestedBooks = useRef(false)
 
   const [query, setQuery] = useState(searchParams.get('q') || '')
   const [appliedQuery, setAppliedQuery] = useState(searchParams.get('q') || '')
@@ -64,46 +68,49 @@ const Books = () => {
 
   useEffect(() => {
     const controller = new AbortController()
-    const timer = window.setTimeout(() => {
-      loadBooks({ signal: controller.signal })
-    }, 250)
+    const request = () => loadBooks({ signal: controller.signal })
+    if (!hasRequestedBooks.current) {
+      hasRequestedBooks.current = true
+      request()
+    } else {
+      // Filter fields such as price can change on every keystroke. Coalesce
+      // those edits while keeping the initial page request immediate.
+      const timer = window.setTimeout(request, 180)
+      return () => {
+        window.clearTimeout(timer)
+        controller.abort()
+      }
+    }
     return () => {
-      window.clearTimeout(timer)
       controller.abort()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appliedQuery, category, condition, listingType, exchangeOnly, sortBy, minPrice, maxPrice, userToken])
+  }, [appliedQuery, category, condition, listingType, exchangeOnly, sortBy, minPrice, maxPrice, userToken, page])
 
   const loadBooks = async ({ signal } = {}) => {
     setLoading(true)
     setError('')
 
     try {
-      let list = []
       const term = appliedQuery.trim()
       const effectiveListingType = exchangeOnly ? 'Exchange' : listingType
+      const res = await getBooks({
+        view: 'listing',
+        ...(term ? { query: term } : {}),
+        ...(category ? { category } : {}),
+        ...(condition ? { condition } : {}),
+        ...(effectiveListingType ? { listingType: effectiveListingType } : {}),
+        ...(minPrice !== '' ? { minPrice: Number(minPrice) } : {}),
+        ...(maxPrice !== '' ? { maxPrice: Number(maxPrice) } : {}),
+        ...(sortBy ? { sortBy } : {}),
+        ...(userToken ? { token: userToken } : {}),
+        page,
+        limit: PAGE_SIZE,
+      }, { signal })
+      if (signal?.aborted) return
+      const list = toList(res, ['books'])
 
-      if (term) {
-        const res = await searchBooks(term, userToken)
-        if (signal?.aborted) return
-        list = toList(res, ['books'])
-      } else {
-        const res = await getBooks({
-          ...(condition ? { condition } : {}),
-          ...(effectiveListingType ? { listingType: effectiveListingType } : {}),
-          ...(minPrice !== '' ? { minPrice: Number(minPrice) } : {}),
-          ...(maxPrice !== '' ? { maxPrice: Number(maxPrice) } : {}),
-          ...(sortBy ? { sortBy } : {}),
-          ...(userToken ? { token: userToken } : {}),
-          page: 1,
-          limit: 100,
-        })
-        if (signal?.aborted) return
-        list = toList(res, ['books'])
-      }
-
-      // Apply filters locally too, so text search + filters combine correctly
-      // even though the search endpoint only takes a query.
+      // Keep local checks as a defensive guard for older backend responses.
       const filtered = list.filter((book) => {
         if (category && !sameCategory(book.Category, category)) {
           return false
@@ -129,16 +136,33 @@ const Books = () => {
         return true
       })
 
-      setBooks(sortBooks(filtered, sortBy))
-      setPage(1)
+      const unique = new Map()
+      filtered.forEach((book) => {
+        if (book?.BookID != null) unique.set(String(book.BookID), book)
+      })
+      renderReceivedAt.current = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      setBooks(sortBooks([...unique.values()], sortBy))
+      const count = Number(res?.total) || filtered.length
+      setTotalBooks(count)
+      setTotalPages(Number(res?.totalPages) || Math.max(1, Math.ceil(count / PAGE_SIZE)))
     } catch (err) {
+      if (signal?.aborted) return
       setBooks([])
+      setTotalBooks(0)
+      setTotalPages(1)
       setError(err.message || 'Failed to load books')
       toast.error(err.message || 'Failed to load books')
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (loading || !renderReceivedAt.current) return
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    console.debug('[PERF] Browse books render_commit_ms', Math.round(now - renderReceivedAt.current))
+    renderReceivedAt.current = 0
+  }, [books, loading])
 
   const handleSearch = (event) => {
     event.preventDefault()
@@ -208,12 +232,8 @@ const Books = () => {
     sortBy !== 'newest' ? sortBy : '',
   ].filter(Boolean).length
 
-  const totalPages = Math.max(1, Math.ceil(books.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
-  const visibleBooks = books.slice(
-    (safePage - 1) * PAGE_SIZE,
-    safePage * PAGE_SIZE,
-  )
+  const visibleBooks = books
 
   return (
     <div className="container-page py-10 md:py-14">
@@ -420,7 +440,7 @@ const Books = () => {
 
       {!loading && !error && books.length > 0 && (
         <p className="text-sm text-charcoal/50 mb-4">
-          {books.length} {books.length === 1 ? 'book' : 'books'} found
+          {totalBooks} {totalBooks === 1 ? 'book' : 'books'} found
           {appliedQuery ? ` for “${appliedQuery}”` : ''}
         </p>
       )}
@@ -455,8 +475,8 @@ const Books = () => {
         />
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 min-[1280px]:grid-cols-5">
-          {visibleBooks.map((book) => (
-            <BookCard key={book.BookID} book={book} />
+          {visibleBooks.map((book, index) => (
+            <BookCard key={book.BookID} book={book} priority={index < 5} />
           ))}
         </div>
       )}
