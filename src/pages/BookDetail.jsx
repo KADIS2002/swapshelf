@@ -267,6 +267,17 @@ const BookDetail = () => {
             )}
           </div>
 
+          <Card className="p-5">
+            <h2 className="font-serif font-semibold text-lg text-charcoal mb-2">About This Book</h2>
+            {book.Description && String(book.Description).trim() ? (
+              <p className="text-sm text-charcoal/70 font-sans leading-relaxed whitespace-pre-wrap break-words">
+                {book.Description}
+              </p>
+            ) : (
+              <p className="text-sm text-charcoal/50 font-sans italic">No description provided.</p>
+            )}
+          </Card>
+
           {isOwner ? (
             <div className="space-y-3">
               {book.Status === 'Pending' && (

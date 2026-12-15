@@ -1,4 +1,6 @@
-import { apiClient } from './client'
+import { cachedPost, invalidateReadCache } from './client'
+
+export { invalidateReadCache }
 
 // Helper: every call is POST to the same URL with { action, ...params }.
 // The Apps Script backend always answers HTTP 200, but reports failures in the
@@ -21,7 +23,7 @@ const call = async (action, params = {}) => {
   })
   let body
   try {
-    body = await apiClient.post('', JSON.stringify({ action, ...params }))
+    body = await cachedPost(action, params)
   } catch (err) {
     console.error('[API] Apps Script transport error', {
       action,

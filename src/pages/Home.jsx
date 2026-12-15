@@ -162,17 +162,17 @@ function Home() {
       </div>
     </section>
 
-    <section className="container-page py-14 sm:py-16">
-      <BookShelf title="Recently Added" subtitle="Fresh finds from readers in the community." books={recentlyAdded}/>
-      <BookShelf title="Affordable Reads" subtitle="Good stories at friendly prices." books={affordable}/>
-      <BookShelf title="Available for Exchange" subtitle="Offer one of your own books and discover something new." books={exchangeBooks}/>
-    </section>
-
-    <section className="container-page pb-16 md:pb-20">
+    <section className="container-page mt-10 pb-16 sm:mt-12 md:pb-20">
       <div className="mb-8 flex items-end justify-between gap-4"><div><p className="eyebrow">FIND YOUR NEXT READ</p><h2 className="page-title mt-2">Popular Categories</h2></div><Link to="/books" className="hidden items-center gap-1 text-sm font-semibold text-forest hover:text-primary sm:flex">Browse all <ArrowRight size={16}/></Link></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:gap-4">
         {categories.map(([name, Icon]) => <Link key={name} to={`/books?category=${encodeURIComponent(name)}`} className="group rounded-2xl border border-line bg-white p-4 transition duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-card sm:p-6"><div className="mb-7 flex h-10 w-10 items-center justify-center rounded-xl bg-sage/60 text-forest transition group-hover:bg-forest group-hover:text-cream"><Icon size={19} strokeWidth={1.6}/></div><p className="font-serif text-lg text-charcoal">{name}</p><span className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-forest/65 group-hover:text-forest">Explore <ArrowRight size={13}/></span></Link>)}
       </div>
+    </section>
+
+    <section className="container-page py-14 sm:py-16">
+      <BookShelf title="Recently Added" subtitle="Fresh finds from readers in the community." books={recentlyAdded}/>
+      <BookShelf title="Affordable Reads" subtitle="Good stories at friendly prices." books={affordable}/>
+      <BookShelf title="Available for Exchange" subtitle="Offer one of your own books and discover something new." books={exchangeBooks}/>
     </section>
 
     <section className="container-page grid gap-4 md:grid-cols-3">

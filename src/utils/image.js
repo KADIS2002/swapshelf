@@ -63,7 +63,7 @@ export function normalizeImageUrl(raw) {
 
   if (/drive\.google\.com/i.test(url)) {
     const id = googleDriveId(url)
-    if (id) return `https://lh3.googleusercontent.com/d/${id}=w1000`
+    if (id) return `https://lh3.googleusercontent.com/d/${id}=w600`
     return ''
   }
 

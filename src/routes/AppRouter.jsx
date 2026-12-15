@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import {
   BrowserRouter,
   Routes,
@@ -10,32 +10,32 @@ import {
 import { useAuth } from '../contexts/AuthContext'
 import ProtectedRoute from '../components/common/ProtectedRoute'
 
-// Pages
-import Home from '../pages/Home'
-import Login from '../pages/Login'
-import Register from '../pages/Register'
-import Books from '../pages/Books'
-import BookDetail from '../pages/BookDetail'
-import ExchangeOffer from '../pages/ExchangeOffer'
-import AddBook from '../pages/AddBook'
-import EditBook from '../pages/EditBook'
-import Profile from '../pages/Profile'
-import MyBooks from '../pages/MyBooks'
-import Connections from '../pages/Connections'
-import Notifications from '../pages/Notifications'
-import Report from '../pages/Report'
-import Wishlist from '../pages/Wishlist'
-import AdminLogin from '../pages/admin/Login'
-import AdminDashboard from '../pages/admin/Dashboard'
-import AdminUsers from '../pages/admin/Users'
-import AdminBooks from '../pages/admin/Books'
-import AdminReports from '../pages/admin/Reports'
-import AdminConnections from '../pages/admin/Connections'
-
 // Layouts
 import PublicLayout from '../components/layout/PublicLayout'
 import UserLayout from '../components/layout/UserLayout'
 import AdminLayout from '../components/layout/AdminLayout'
+
+// Pages (lazy-loaded to reduce initial bundle / speed up first paint)
+const Home = lazy(() => import('../pages/Home'))
+const Login = lazy(() => import('../pages/Login'))
+const Register = lazy(() => import('../pages/Register'))
+const Books = lazy(() => import('../pages/Books'))
+const BookDetail = lazy(() => import('../pages/BookDetail'))
+const ExchangeOffer = lazy(() => import('../pages/ExchangeOffer'))
+const AddBook = lazy(() => import('../pages/AddBook'))
+const EditBook = lazy(() => import('../pages/EditBook'))
+const Profile = lazy(() => import('../pages/Profile'))
+const MyBooks = lazy(() => import('../pages/MyBooks'))
+const Connections = lazy(() => import('../pages/Connections'))
+const Notifications = lazy(() => import('../pages/Notifications'))
+const Report = lazy(() => import('../pages/Report'))
+const Wishlist = lazy(() => import('../pages/Wishlist'))
+const AdminLogin = lazy(() => import('../pages/admin/Login'))
+const AdminDashboard = lazy(() => import('../pages/admin/Dashboard'))
+const AdminUsers = lazy(() => import('../pages/admin/Users'))
+const AdminBooks = lazy(() => import('../pages/admin/Books'))
+const AdminReports = lazy(() => import('../pages/admin/Reports'))
+const AdminConnections = lazy(() => import('../pages/admin/Connections'))
 
 const ScrollToTop = () => {
   const { pathname } = useLocation()
@@ -61,6 +61,7 @@ const AppRouter = () => {
   return (
     <BrowserRouter>
       <ScrollToTop />
+      <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-cream"><div className="w-10 h-10 rounded-full border-4 border-sage border-t-forest animate-spin" /></div>}>
       <Routes>
         {/* Public routes */}
         <Route element={<PublicLayout />}>
@@ -99,6 +100,7 @@ const AppRouter = () => {
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
     </BrowserRouter>
   )
 }

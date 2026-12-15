@@ -17,6 +17,8 @@ const CONDITIONS = ['New', 'Like New', 'Good', 'Fair', 'Poor']
 const LISTING_TYPES = ['Sell', 'Exchange', 'Sell & Exchange']
 const listingLabel = (value) => String(value).replace(/sell/gi, 'BUY').replace(/exchange/gi, 'EXCHANGE')
 
+const MAX_DESCRIPTION = 1000
+
 const emptyForm = {
   title: '',
   author: '',
@@ -26,6 +28,7 @@ const emptyForm = {
   listingType: 'Sell',
   price: '',
   district: '',
+  description: '',
 }
 
 const AddBook = () => {
@@ -61,6 +64,10 @@ const AddBook = () => {
         'Enter a valid image link (http/https or a public Google Drive link)'
     }
 
+    if (form.description.length > MAX_DESCRIPTION) {
+      next.description = `Description must be ${MAX_DESCRIPTION} characters or less`
+    }
+
     setErrors(next)
     return Object.keys(next).length === 0
   }
@@ -87,6 +94,7 @@ const AddBook = () => {
         listingType: form.listingType,
         price: isSell ? Number(form.price) : 0,
         district: form.district.trim() || undefined,
+        description: form.description.trim(),
       })
       toast.success('Book submitted for approval!')
       navigate('/my-books')
@@ -224,6 +232,29 @@ const AddBook = () => {
               value={form.district}
               onChange={handleChange('district')}
             />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-3 mb-1.5">
+              <label htmlFor="book-description" className="block text-sm font-medium text-charcoal font-sans">
+                About This Book <span className="text-charcoal/40 font-normal">(optional)</span>
+              </label>
+              <span className={`text-xs font-sans ${form.description.length > MAX_DESCRIPTION ? 'text-red-600' : 'text-charcoal/45'}`}>
+                {form.description.length}/{MAX_DESCRIPTION}
+              </span>
+            </div>
+            <textarea
+              id="book-description"
+              rows={5}
+              maxLength={MAX_DESCRIPTION}
+              placeholder="Tell readers a little about this book, its content, condition, or anything they should know..."
+              value={form.description}
+              onChange={handleChange('description')}
+              className={`w-full rounded-xl border bg-cream text-charcoal px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-forest resize-y min-h-[120px] ${errors.description ? 'border-red-500' : 'border-line'}`}
+            />
+            {errors.description && (
+              <p className="mt-1.5 text-sm text-red-600">{errors.description}</p>
+            )}
           </div>
 
           <Button

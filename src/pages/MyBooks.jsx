@@ -50,23 +50,38 @@ const MyBooks = () => {
   const exchangeUpdates = notifications.filter((item) => String(item.ReminderType || '').startsWith('EXCHANGE_'))
 
   useEffect(() => {
-    loadMyBooks()
+    let active = true
+    const run = async () => {
+      setLoading(true)
+      try {
+        const [res, followUpRes] = await Promise.all([
+          getMyBooks(userToken),
+          getOwnerContactFollowUps(userToken).catch(() => null),
+        ])
+        if (!active) return
+        setBooks(toList(res, ['books']))
+        setFollowUps(followUpRes ? toList(followUpRes, ['followUps']) : [])
+      } catch (err) {
+        if (active) toast.error(err.message || 'Failed to load your books')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    run()
+    return () => { active = false }
   }, [userToken])
 
   const loadMyBooks = async () => {
     setLoading(true)
     try {
-      const res = await getMyBooks(userToken)
+      const [res, followUpRes] = await Promise.all([
+        getMyBooks(userToken),
+        getOwnerContactFollowUps(userToken).catch(() => null),
+      ])
       setBooks(toList(res, ['books']))
+      setFollowUps(followUpRes ? toList(followUpRes, ['followUps']) : [])
     } catch (err) {
       toast.error(err.message || 'Failed to load your books')
-    }
-    try {
-      const followUpRes = await getOwnerContactFollowUps(userToken)
-      setFollowUps(toList(followUpRes, ['followUps']))
-    } catch {
-      // Follow-ups are optional; an old deployment must not hide My Listings.
-      setFollowUps([])
     } finally {
       setLoading(false)
     }
@@ -262,7 +277,9 @@ const MyBooks = () => {
         />
       ) : (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 lg:gap-6">
-          {books.map((book) => (
+          {books.map((book) => {
+            const listingBusy = deletingId === book.BookID || statusUpdatingId === book.BookID
+            return (
             <div key={book.BookID} className="overflow-hidden rounded-[18px] border border-line bg-white shadow-soft transition duration-300 hover:-translate-y-0.5 hover:shadow-card">
               <BookCover imageURL={book.ImageURL} className="aspect-[3/4] max-h-[380px] w-full object-cover" />
               <div className="p-4">
@@ -335,7 +352,8 @@ const MyBooks = () => {
                 </button>}
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

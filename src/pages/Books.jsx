@@ -63,11 +63,18 @@ const Books = () => {
   }, [searchParams])
 
   useEffect(() => {
-    loadBooks()
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      loadBooks({ signal: controller.signal })
+    }, 250)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appliedQuery, category, condition, listingType, exchangeOnly, sortBy, minPrice, maxPrice, userToken])
 
-  const loadBooks = async () => {
+  const loadBooks = async ({ signal } = {}) => {
     setLoading(true)
     setError('')
 
@@ -78,6 +85,7 @@ const Books = () => {
 
       if (term) {
         const res = await searchBooks(term, userToken)
+        if (signal?.aborted) return
         list = toList(res, ['books'])
       } else {
         const res = await getBooks({
@@ -90,6 +98,7 @@ const Books = () => {
           page: 1,
           limit: 100,
         })
+        if (signal?.aborted) return
         list = toList(res, ['books'])
       }
 

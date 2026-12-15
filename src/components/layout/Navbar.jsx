@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Bell, BookOpen, Heart, Home, LogOut, Menu, MessageCircle, ShoppingBag, UserRound, X } from 'lucide-react'
+import { Bell, Heart, Home, LogOut, Menu, MessageCircle, ShoppingBag, UserRound, X } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useWishlist } from '../../contexts/WishlistContext'
+import SwapShelfLogo from '../common/SwapShelfLogo'
 
 const Navbar = () => {
   const [open, setOpen] = useState(false)
@@ -91,11 +92,8 @@ const Navbar = () => {
     <>
       <nav className={`${isHome ? `fixed inset-x-0 top-0 border-b transition-colors duration-300 ${scrolled ? 'border-white/10 bg-primary-hover/95 backdrop-blur-[12px]' : 'border-transparent bg-transparent'}` : 'sticky top-0 border-b border-line bg-[rgba(255,252,246,0.92)] backdrop-blur-[12px]'} z-50`}>
         <div className={`${isHome ? 'w-full px-6 sm:px-12' : 'container-page'} flex h-[68px] items-center justify-between sm:h-[76px]`}>
-          <Link to="/" className={`flex items-center gap-2.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${isHome ? 'focus-visible:ring-gold focus-visible:ring-offset-primary-hover' : 'focus-visible:ring-primary/40'}`}>
-            <span className={`flex h-9 w-9 items-center justify-center rounded-lg shadow-sm ${isHome ? 'bg-cream text-primary' : 'bg-primary text-cream'}`}>
-              <BookOpen className="h-5 w-5" />
-            </span>
-            <span className={`font-serif text-xl font-bold leading-tight tracking-tight ${isHome ? 'text-cream' : 'text-charcoal'}`}>SwapShelf</span>
+                    <Link to="/" className={`flex items-center rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${isHome ? 'focus-visible:ring-gold focus-visible:ring-offset-primary-hover' : 'focus-visible:ring-primary/40'}`}>
+            <SwapShelfLogo tone={isHome ? 'light' : 'dark'} />
           </Link>
 
           <div className="hidden items-center gap-5 xl:gap-7 lg:flex">
@@ -204,13 +202,8 @@ const Navbar = () => {
               className="fixed inset-y-0 right-0 z-[70] w-full max-w-xs border-l border-line bg-white text-charcoal shadow-card"
             >
               <div className="flex items-center justify-between border-b border-line p-6">
-                <Link to="/" onClick={() => setOpen(false)} className="flex items-center gap-2">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-cream">
-                    <BookOpen className="h-4 w-4" />
-                  </span>
-                  <span className="font-serif text-lg font-bold text-charcoal">
-                    SwapShelf
-                  </span>
+                                <Link to="/" onClick={() => setOpen(false)} className="flex items-center">
+                  <SwapShelfLogo />
                 </Link>
                 <button
                   type="button"
